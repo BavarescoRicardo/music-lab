@@ -1,0 +1,171 @@
+"use client";
+
+// Captura e processamento de áudio no client (spec/spec-frontend.md, seção
+// "Captura e Processamento de Áudio no Client"). Detecção de pitch roda 100%
+// no client via AudioWorklet — nenhum áudio bruto é enviado ao backend.
+//
+// Ao estabilizar uma nota, chama onNotaEstabilizada (passo 6 do spec) — a
+// tela de execução passa enviarNotaTocada do useExecucaoSocket ali.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { frequenciaParaNota, type NotaDetectada } from "@/lib/pitch";
+import type { NotaTocadaWsMessage } from "@/lib/types";
+
+const CAMINHO_WORKLET = "/worklets/pitch-processor.worklet.js";
+const NOME_PROCESSOR = "pitch-processor";
+
+/** Nº de leituras consecutivas da mesma nota, acima do limiar de clareza, para considerá-la "tocada". */
+const LEITURAS_PARA_ESTABILIZAR = 4;
+/** Clareza mínima (0 a 1) retornada pelo pitchy para a leitura ser considerada válida. */
+const LIMIAR_CLAREZA = 0.9;
+
+interface MensagemPitchWorklet {
+  frequenciaHz: number;
+  clareza: number;
+}
+
+export interface UseAudioCaptureOptions {
+  /** Chamado quando uma nota estabiliza (mesma nota por N leituras consecutivas com clareza suficiente). */
+  onNotaEstabilizada?: (evento: NotaTocadaWsMessage) => void;
+}
+
+export interface UseAudioCaptureResult {
+  /** Indica se a captura de áudio está ativa. */
+  estaCapturando: boolean;
+  /** Mensagem de erro amigável, se a captura falhar (ex: permissão de microfone negada). */
+  erro: string | null;
+  /** Última nota estabilizada (mesma nota repetida por N leituras consecutivas com clareza suficiente). */
+  ultimaNotaEstabilizada: NotaDetectada | null;
+  iniciarCaptura: () => Promise<void>;
+  pararCaptura: () => void;
+}
+
+export function useAudioCapture(
+  options: UseAudioCaptureOptions = {},
+): UseAudioCaptureResult {
+  const [estaCapturando, setEstaCapturando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ultimaNotaEstabilizada, setUltimaNotaEstabilizada] =
+    useState<NotaDetectada | null>(null);
+
+  // Guarda a versão mais recente do callback sem entrar nas deps de
+  // iniciarCaptura — evita recriar o AudioContext/worklet a cada render só
+  // porque o chamador passou uma nova closure. Atualizado em efeito (não
+  // durante o render) por causa da regra react-hooks/refs.
+  const onNotaEstabilizadaRef = useRef(options.onNotaEstabilizada);
+  useEffect(() => {
+    onNotaEstabilizadaRef.current = options.onNotaEstabilizada;
+  });
+
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const workletNodeRef = useRef<AudioWorkletNode | null>(null);
+
+  // Estado da lógica de estabilização — não precisa disparar re-render.
+  const notaCandidataRef = useRef<string | null>(null);
+  const contagemCandidataRef = useRef(0);
+  const notaEstabilizadaRef = useRef<string | null>(null);
+
+  const pararCaptura = useCallback(() => {
+    workletNodeRef.current?.port.close();
+    workletNodeRef.current?.disconnect();
+    workletNodeRef.current = null;
+
+    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+      void audioContextRef.current.close();
+    }
+    audioContextRef.current = null;
+
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    mediaStreamRef.current = null;
+
+    notaCandidataRef.current = null;
+    contagemCandidataRef.current = 0;
+    notaEstabilizadaRef.current = null;
+
+    setEstaCapturando(false);
+  }, []);
+
+  const iniciarCaptura = useCallback(async () => {
+    setErro(null);
+
+    try {
+      // echoCancellation/noiseSuppression do browser distorcem a leitura de
+      // pitch, então precisam ficar desligados.
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false },
+      });
+      mediaStreamRef.current = mediaStream;
+
+      const audioContext = new AudioContext();
+      audioContextRef.current = audioContext;
+
+      await audioContext.audioWorklet.addModule(CAMINHO_WORKLET);
+
+      const sourceNode = audioContext.createMediaStreamSource(mediaStream);
+      const workletNode = new AudioWorkletNode(audioContext, NOME_PROCESSOR);
+      workletNodeRef.current = workletNode;
+
+      workletNode.port.onmessage = (event: MessageEvent) => {
+        const { frequenciaHz, clareza } = event.data as MensagemPitchWorklet;
+
+        if (!frequenciaHz || clareza < LIMIAR_CLAREZA) {
+          notaCandidataRef.current = null;
+          contagemCandidataRef.current = 0;
+          return;
+        }
+
+        const nota = frequenciaParaNota(frequenciaHz);
+
+        if (nota.nome === notaCandidataRef.current) {
+          contagemCandidataRef.current += 1;
+        } else {
+          notaCandidataRef.current = nota.nome;
+          contagemCandidataRef.current = 1;
+        }
+
+        const estabilizou =
+          contagemCandidataRef.current >= LEITURAS_PARA_ESTABILIZAR;
+        const mudouDaUltimaEstabilizada =
+          nota.nome !== notaEstabilizadaRef.current;
+
+        if (estabilizou && mudouDaUltimaEstabilizada) {
+          notaEstabilizadaRef.current = nota.nome;
+          setUltimaNotaEstabilizada(nota);
+
+          onNotaEstabilizadaRef.current?.({
+            nota: nota.nome,
+            frequenciaHz,
+            timestampMs: Date.now(),
+          });
+        }
+      };
+
+      sourceNode.connect(workletNode);
+
+      setEstaCapturando(true);
+    } catch (erroCaptura) {
+      pararCaptura();
+      setErro(
+        erroCaptura instanceof Error
+          ? erroCaptura.message
+          : "Não foi possível acessar o microfone.",
+      );
+    }
+  }, [pararCaptura]);
+
+  // Garante que o microfone seja liberado se o componente desmontar sem
+  // chamar pararCaptura() explicitamente.
+  useEffect(() => {
+    return () => {
+      pararCaptura();
+    };
+  }, [pararCaptura]);
+
+  return {
+    estaCapturando,
+    erro,
+    ultimaNotaEstabilizada,
+    iniciarCaptura,
+    pararCaptura,
+  };
+}
