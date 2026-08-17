@@ -29,6 +29,10 @@ export interface NotaEsperada {
   timestampMs: number;
   duracaoMs: number;
   ordem: number;
+  /** Posição no braço (1 = corda mais aguda). Só vem preenchido quando a cifra foi buscada com formato=TABLATURA e o instrumento tem afinação conhecida no backend (ver TablaturaService). */
+  corda?: number;
+  /** Casa/traste correspondente a `corda`. Só vem preenchido junto com `corda`. */
+  casa?: number;
 }
 
 export interface Cifra {
@@ -43,6 +47,8 @@ export interface SessaoExecucao {
   musicaId: number;
   musicaTitulo: string;
   instrumento: string;
+  /** Formato escolhido ao iniciar a sessão — ecoa o que foi enviado em POST /api/sessoes (ver CriarSessaoPayload#formato). */
+  formato: FormatoCifra;
   iniciadaEm: string;
   finalizadaEm: string | null;
 }
@@ -84,4 +90,8 @@ export interface FeedbackWsMessage {
   desvioTimingMs: number;
   correta: boolean;
   mensagem: string;
+  /** Posição no braço da nota esperada (1 = corda mais aguda). Só vem preenchido quando a sessão foi iniciada em formato=TABLATURA e o instrumento tem afinação conhecida no backend. */
+  corda?: number;
+  /** Casa/traste correspondente a `corda`. Só vem preenchido junto com `corda`. */
+  casa?: number;
 }

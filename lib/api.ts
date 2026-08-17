@@ -82,6 +82,8 @@ export interface CriarSessaoPayload {
   usuarioId: number;
   musicaId: number;
   instrumentoId: number;
+  /** Opcional no backend (default CIFRA se ausente), mas sempre mandado pela tela de configuração — é o que faz a escolha de formato ter efeito de fato na sessão (ver IniciarSessaoRequest#formato). */
+  formato?: FormatoCifra;
 }
 
 export const api = {

@@ -45,6 +45,7 @@ export default function ConfigurarPage({
         usuarioId: getUsuarioIdAtual(),
         musicaId,
         instrumentoId: instrumentoId as number,
+        formato: formato as FormatoCifra,
       }),
     onSuccess: (sessao) => {
       // Repassa o que a tela de execução precisa para buscar a cifra

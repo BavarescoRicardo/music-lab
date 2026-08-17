@@ -225,6 +225,18 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
               Esperada: <strong>{ultimoFeedback.notaEsperada}</strong> ·
               Tocada: <strong>{ultimoFeedback.notaTocada}</strong>
             </span>
+            {ultimoFeedback.corda !== undefined &&
+              ultimoFeedback.casa !== undefined && (
+                <span>
+                  Posição:{" "}
+                  <strong>
+                    {ultimoFeedback.corda}ª corda ·{" "}
+                    {ultimoFeedback.casa === 0
+                      ? "solta"
+                      : `casa ${ultimoFeedback.casa}`}
+                  </strong>
+                </span>
+              )}
             <span>
               Desvio: {ultimoFeedback.desvioCents.toFixed(0)} cents ·{" "}
               {ultimoFeedback.desvioTimingMs.toFixed(0)} ms

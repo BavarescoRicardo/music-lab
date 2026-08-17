@@ -6,10 +6,13 @@
 // completa e ir acompanhando conforme decorrer a música" em vez de só
 // exibir a última nota tocada.
 //
-// CIFRA e TABLATURA renderizam a mesma lista de notas (o backend só guarda
-// o nome da nota, sem casa/corda) — só o rótulo do cabeçalho muda.
+// TABLATURA mostra posição no braço (corda/casa), calculada no backend
+// (TablaturaService) a partir da frequência da nota + afinação do
+// instrumento — vem em nota.corda/nota.casa. Instrumento sem afinação
+// conhecida no backend não recebe corda/casa; nesse caso cai no fallback
+// abaixo e mostra o nome da nota mesmo em modo tablatura, em vez de quebrar.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { Cifra, NotaEsperada } from "@/lib/types";
+import type { Cifra, FormatoCifra, NotaEsperada } from "@/lib/types";
 
 export interface CifraViewerProps {
   cifra: Cifra;
@@ -48,12 +51,24 @@ function calcularIndiceAtual(
   return dentroDaJanela ? i : -1;
 }
 
+/** TABLATURA com corda/casa calculados (backend) mostra posição no braço; sem eles (instrumento sem afinação conhecida) cai pro nome da nota, igual CIFRA. */
+function formatarNota(nota: NotaEsperada, formato: FormatoCifra): string {
+  if (formato === "TABLATURA" && nota.corda !== undefined && nota.casa !== undefined) {
+    return nota.casa === 0
+      ? `${nota.corda}ª corda · solta`
+      : `${nota.corda}ª corda · casa ${nota.casa}`;
+  }
+  return nota.nota;
+}
+
 const NotaRow = memo(function NotaRow({
   nota,
+  formato,
   estado,
   linhaRef,
 }: {
   nota: NotaEsperada;
+  formato: FormatoCifra;
   estado: EstadoNota;
   linhaRef: (el: HTMLLIElement | null) => void;
 }) {
@@ -69,7 +84,7 @@ const NotaRow = memo(function NotaRow({
       ref={linhaRef}
       className={`flex items-center justify-between rounded px-3 py-1.5 text-sm transition-colors ${estiloEstado}`}
     >
-      <span>{nota.nota}</span>
+      <span>{formatarNota(nota, formato)}</span>
       <span className="text-xs text-zinc-500 dark:text-zinc-500">
         {formatarTempo(nota.timestampMs)}
       </span>
@@ -131,6 +146,7 @@ export function CifraViewer({ cifra, obterTempoMs, tocando }: CifraViewerProps) 
           <NotaRow
             key={`${nota.ordem}-${nota.timestampMs}`}
             nota={nota}
+            formato={cifra.formato}
             estado={
               index < indiceAtual
                 ? "past"
