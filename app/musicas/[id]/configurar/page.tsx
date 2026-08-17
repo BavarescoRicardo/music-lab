@@ -3,7 +3,7 @@
 import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, getUsuarioIdAtual } from "@/lib/api";
 import type { FormatoCifra } from "@/lib/types";
 import { InstrumentoSelector } from "@/components/configuracao/InstrumentoSelector";
 import { FormatoSelector } from "@/components/configuracao/FormatoSelector";
@@ -42,12 +42,21 @@ export default function ConfigurarPage({
   const iniciarSessao = useMutation({
     mutationFn: () =>
       api.criarSessao({
+        usuarioId: getUsuarioIdAtual(),
         musicaId,
         instrumentoId: instrumentoId as number,
-        formato: formato as FormatoCifra,
       }),
     onSuccess: (sessao) => {
-      router.push(`/execucao/${sessao.id}`);
+      // Repassa o que a tela de execução precisa para buscar a cifra
+      // (musicaId/instrumentoId/formato) — a sessão criada não carrega
+      // instrumentoId, só o nome do instrumento. Reaproveita a mesma
+      // combinação já pré-buscada acima via cifraQuery (mesma query key).
+      const query = new URLSearchParams({
+        musicaId: String(musicaId),
+        instrumentoId: String(instrumentoId),
+        formato: formato as FormatoCifra,
+      });
+      router.push(`/execucao/${sessao.id}?${query.toString()}`);
     },
   });
 

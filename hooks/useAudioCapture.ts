@@ -8,7 +8,6 @@
 // tela de execução passa enviarNotaTocada do useExecucaoSocket ali.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { frequenciaParaNota, type NotaDetectada } from "@/lib/pitch";
-import type { NotaTocadaWsMessage } from "@/lib/types";
 
 const CAMINHO_WORKLET = "/worklets/pitch-processor.worklet.js";
 const NOME_PROCESSOR = "pitch-processor";
@@ -23,9 +22,22 @@ interface MensagemPitchWorklet {
   clareza: number;
 }
 
+/**
+ * Evento de nota estabilizada — contrato interno deste hook, não um DTO do
+ * backend (por isso não vive em lib/types.ts). Não inclui timestampMs: quem
+ * escuta este callback é responsável por anexar um timestamp relativo ao
+ * início da prática (ex: hooks/useMetronomo.ts obterTempoMs()) antes de
+ * enviar ao WebSocket — NotaEsperada.timestampMs do backend é relativo à
+ * música, não um epoch absoluto como Date.now().
+ */
+export interface NotaEstabilizadaEvento {
+  nota: string;
+  frequenciaHz: number;
+}
+
 export interface UseAudioCaptureOptions {
   /** Chamado quando uma nota estabiliza (mesma nota por N leituras consecutivas com clareza suficiente). */
-  onNotaEstabilizada?: (evento: NotaTocadaWsMessage) => void;
+  onNotaEstabilizada?: (evento: NotaEstabilizadaEvento) => void;
 }
 
 export interface UseAudioCaptureResult {
@@ -135,7 +147,6 @@ export function useAudioCapture(
           onNotaEstabilizadaRef.current?.({
             nota: nota.nome,
             frequenciaHz,
-            timestampMs: Date.now(),
           });
         }
       };

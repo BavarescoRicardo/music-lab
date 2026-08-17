@@ -187,6 +187,8 @@ export interface FeedbackWsMessage {
 
 Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query — evitar `useEffect` manual para fetch.
 
+> **`usuarioId` em `POST /api/sessoes`**: o backend exige `usuarioId` no body (`IniciarSessaoRequest`, `@NotNull`) e não há tela de login/seleção de usuário no MVP. Enquanto isso, `getUsuarioIdAtual()` em `lib/api.ts` lê `NEXT_PUBLIC_USUARIO_ID` — o id precisa existir previamente na tabela `usuarios` do backend (não há endpoint para criar usuário via API). Ver "Evolução Futura".
+
 ---
 
 ## Integração WebSocket
@@ -265,3 +267,4 @@ Backend já expõe CORS liberado para `http://localhost:3000` (dev server do Nex
 - PWA / instalável em mobile, para uso com o instrumento físico ao lado
 - Reconexão automática de WebSocket com retomada de sessão
 - Suporte a múltiplos formatos de tablatura por tipo de instrumento (violão de 6 cordas vs baixo de 4 cordas)
+- Autenticação/login real, substituindo o `NEXT_PUBLIC_USUARIO_ID` fixo por um usuário autenticado

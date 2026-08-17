@@ -1,9 +1,15 @@
 "use client";
 
-import { use, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAudioCapture } from "@/hooks/useAudioCapture";
+import { Suspense, use, useCallback } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import type { FormatoCifra } from "@/lib/types";
+import { useAudioCapture, type NotaEstabilizadaEvento } from "@/hooks/useAudioCapture";
 import { useExecucaoSocket } from "@/hooks/useExecucaoSocket";
+import { useMetronomo } from "@/hooks/useMetronomo";
+import { CifraViewer } from "@/components/execucao/CifraViewer";
 
 export default function ExecucaoPage({
   params,
@@ -11,7 +17,66 @@ export default function ExecucaoPage({
   params: Promise<{ sessaoId: string }>;
 }) {
   const { sessaoId } = use(params);
+
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-12">
+          <p className="text-sm text-zinc-500">Carregando…</p>
+        </main>
+      }
+    >
+      <ExecucaoConteudo sessaoId={sessaoId} />
+    </Suspense>
+  );
+}
+
+function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
   const router = useRouter();
+  // useSearchParams exige um Suspense boundary acima (ver ExecucaoPage) —
+  // musicaId/instrumentoId/formato vêm da tela de configuração, que os
+  // repassa na URL ao redirecionar para cá (app/musicas/[id]/configurar).
+  const searchParams = useSearchParams();
+  const musicaIdRaw = searchParams.get("musicaId");
+  const instrumentoIdRaw = searchParams.get("instrumentoId");
+  const formatoRaw = searchParams.get("formato");
+
+  const musicaId = musicaIdRaw !== null ? Number(musicaIdRaw) : NaN;
+  const instrumentoId =
+    instrumentoIdRaw !== null ? Number(instrumentoIdRaw) : NaN;
+  const formato: FormatoCifra | undefined =
+    formatoRaw === "CIFRA" || formatoRaw === "TABLATURA"
+      ? formatoRaw
+      : undefined;
+
+  // Não há GET /api/sessoes/{id} no backend para derivar esses valores como
+  // fallback — sem eles na URL não dá pra buscar a cifra certa. A validação
+  // só desabilita as queries abaixo (via `enabled`); os hooks continuam
+  // sendo chamados incondicionalmente em todo render, como as regras de
+  // hooks exigem — só a árvore de JSX no final se ramifica por causa disso.
+  const parametrosCompletos =
+    Number.isFinite(musicaId) &&
+    Number.isFinite(instrumentoId) &&
+    formato !== undefined;
+
+  // Mesmas query keys de app/musicas/[id]/configurar/page.tsx — aproveita o
+  // cache já pré-buscado ali (cache hit instantâneo na navegação normal).
+  const musicaQuery = useQuery({
+    queryKey: ["musica", musicaId],
+    queryFn: () => api.buscarMusica(musicaId),
+    enabled: parametrosCompletos,
+  });
+  const cifraQuery = useQuery({
+    queryKey: ["cifra", musicaId, instrumentoId, formato],
+    queryFn: () =>
+      api.buscarCifra(musicaId, {
+        instrumentoId,
+        formato: formato as FormatoCifra,
+      }),
+    enabled: parametrosCompletos,
+  });
+
+  const metronomo = useMetronomo(musicaQuery.data?.bpm ?? 0);
 
   const {
     conectado,
@@ -20,33 +85,67 @@ export default function ExecucaoPage({
     enviarNotaTocada,
   } = useExecucaoSocket(Number(sessaoId));
 
+  // Correção do bug de desvio de timing: o timestamp enviado ao backend
+  // precisa ser relativo ao início da prática (mesma unidade de
+  // NotaEsperada.timestampMs), nunca Date.now() — daí vir do metrônomo, não
+  // de dentro do useAudioCapture.
+  const onNotaEstabilizada = useCallback(
+    (evento: NotaEstabilizadaEvento) => {
+      enviarNotaTocada({
+        ...evento,
+        timestampMs: Math.round(metronomo.obterTempoMs()),
+      });
+    },
+    [enviarNotaTocada, metronomo],
+  );
+
   const {
     estaCapturando,
     erro: erroCaptura,
     ultimaNotaEstabilizada,
     iniciarCaptura,
     pararCaptura,
-  } = useAudioCapture({ onNotaEstabilizada: enviarNotaTocada });
+  } = useAudioCapture({ onNotaEstabilizada });
 
-  // Solicita o microfone assim que a tela abre. Se a permissão for negada,
-  // erroCaptura é exibido abaixo, mas a tela não trava (spec: "não trava a
-  // tela"). iniciarCaptura/pararCaptura são estáveis (useCallback com deps
-  // fixas), então este efeito roda só uma vez, por montagem/desmontagem.
-  useEffect(() => {
-    void iniciarCaptura();
-    return () => {
-      pararCaptura();
-    };
-  }, [iniciarCaptura, pararCaptura]);
+  const handleIniciarPratica = async () => {
+    if (!estaCapturando) {
+      await iniciarCaptura();
+    }
+    // AudioContext do metrônomo precisa ser iniciado dentro deste gesto de
+    // clique (autoplay policy do browser).
+    metronomo.iniciar();
+  };
 
   const finalizar = () => {
+    metronomo.parar();
     pararCaptura();
     router.push(`/sessoes/${sessaoId}/relatorio`);
   };
 
+  if (!parametrosCompletos) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-6 py-12">
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Faltam parâmetros para carregar esta execução. Volte para a tela de
+          configuração da música e clique em &quot;Iniciar&quot; novamente.
+        </p>
+        <Link href="/" className="text-sm underline">
+          Voltar para o início
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-12">
       <h1 className="text-2xl font-semibold">Execução #{sessaoId}</h1>
+
+      {musicaQuery.isSuccess && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {musicaQuery.data.titulo} · {musicaQuery.data.artista} ·{" "}
+          {musicaQuery.data.bpm} BPM
+        </p>
+      )}
 
       <div className="flex flex-col gap-1 text-sm text-zinc-600 dark:text-zinc-400">
         <span>
@@ -70,6 +169,45 @@ export default function ExecucaoPage({
         <p className="text-sm text-red-600 dark:text-red-400">
           Não foi possível acessar o microfone: {erroCaptura}
         </p>
+      )}
+      {musicaQuery.isPending && (
+        <p className="text-sm text-zinc-500">Carregando música…</p>
+      )}
+      {musicaQuery.isError && (
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Não foi possível carregar a música.
+        </p>
+      )}
+      {cifraQuery.isPending && (
+        <p className="text-sm text-zinc-500">Preparando cifra…</p>
+      )}
+      {cifraQuery.isError && (
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Não foi possível carregar a cifra para essa combinação.
+        </p>
+      )}
+
+      <button
+        type="button"
+        onClick={() => {
+          if (metronomo.tocando) {
+            metronomo.parar();
+          } else {
+            void handleIniciarPratica();
+          }
+        }}
+        disabled={!musicaQuery.isSuccess || !cifraQuery.isSuccess}
+        className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-[#ccc]"
+      >
+        {metronomo.tocando ? "Pausar" : "Iniciar prática"}
+      </button>
+
+      {cifraQuery.isSuccess && (
+        <CifraViewer
+          cifra={cifraQuery.data}
+          obterTempoMs={metronomo.obterTempoMs}
+          tocando={metronomo.tocando}
+        />
       )}
 
       <section className="flex flex-col gap-2 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]">
@@ -109,7 +247,7 @@ export default function ExecucaoPage({
       <button
         type="button"
         onClick={finalizar}
-        className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
+        className="flex h-12 w-full items-center justify-center rounded-full border border-black/[.08] px-5 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-white/[.06]"
       >
         Finalizar
       </button>

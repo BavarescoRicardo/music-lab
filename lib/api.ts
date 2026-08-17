@@ -12,6 +12,23 @@ import type {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+/**
+ * Não existe tela de login/seleção de usuário no MVP, mas o backend exige
+ * usuarioId em POST /api/sessoes (e não há endpoint para criar usuário —
+ * precisa existir previamente na tabela `usuarios`). Enquanto não há auth,
+ * o id vem fixo de NEXT_PUBLIC_USUARIO_ID.
+ */
+export function getUsuarioIdAtual(): number {
+  const raw = process.env.NEXT_PUBLIC_USUARIO_ID;
+  const id = Number(raw);
+  if (!raw || Number.isNaN(id)) {
+    throw new Error(
+      "NEXT_PUBLIC_USUARIO_ID não está definida ou não é um número. Configure-a em .env.local com o id de um usuário existente no banco.",
+    );
+  }
+  return id;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -62,9 +79,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface CriarSessaoPayload {
+  usuarioId: number;
   musicaId: number;
   instrumentoId: number;
-  formato: FormatoCifra;
 }
 
 export const api = {
@@ -93,7 +110,12 @@ export const api = {
     return request<Instrumento[]>("/api/instrumentos");
   },
 
-  /** POST /api/sessoes — retorna sessaoId usado para abrir o WS */
+  /**
+   * POST /api/sessoes — retorna sessaoId usado para abrir o WS.
+   * Backend exige usuarioId (IniciarSessaoRequest#usuarioId, @NotNull); não
+   * há tela de login/usuário no MVP, então vem de NEXT_PUBLIC_USUARIO_ID
+   * (ver getUsuarioIdAtual() nesse arquivo).
+   */
   criarSessao(payload: CriarSessaoPayload): Promise<SessaoExecucao> {
     return request<SessaoExecucao>("/api/sessoes", {
       method: "POST",
