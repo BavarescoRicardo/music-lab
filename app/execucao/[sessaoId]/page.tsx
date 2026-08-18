@@ -10,6 +10,7 @@ import { useAudioCapture, type NotaEstabilizadaEvento } from "@/hooks/useAudioCa
 import { useExecucaoSocket } from "@/hooks/useExecucaoSocket";
 import { useMetronomo } from "@/hooks/useMetronomo";
 import { CifraViewer } from "@/components/execucao/CifraViewer";
+import { TabStaff } from "@/components/execucao/TabStaff";
 
 export default function ExecucaoPage({
   params,
@@ -202,13 +203,26 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
         {metronomo.tocando ? "Pausar" : "Iniciar prática"}
       </button>
 
-      {cifraQuery.isSuccess && (
-        <CifraViewer
-          cifra={cifraQuery.data}
-          obterTempoMs={metronomo.obterTempoMs}
-          tocando={metronomo.tocando}
-        />
-      )}
+      {cifraQuery.isSuccess &&
+        (cifraQuery.data.formato === "TABLATURA" &&
+        cifraQuery.data.notas.some(
+          (n) => n.corda !== undefined && n.casa !== undefined,
+        ) ? (
+          // Pauta gráfica só faz sentido com posição no braço disponível —
+          // sem isso (instrumento sem afinação conhecida no backend) cai pro
+          // CifraViewer, que já mostra o nome da nota nesse caso.
+          <TabStaff
+            cifra={cifraQuery.data}
+            obterTempoMs={metronomo.obterTempoMs}
+            tocando={metronomo.tocando}
+          />
+        ) : (
+          <CifraViewer
+            cifra={cifraQuery.data}
+            obterTempoMs={metronomo.obterTempoMs}
+            tocando={metronomo.tocando}
+          />
+        ))}
 
       <section className="flex flex-col gap-2 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]">
         <h2 className="text-sm font-medium text-zinc-500">Nota detectada</h2>
