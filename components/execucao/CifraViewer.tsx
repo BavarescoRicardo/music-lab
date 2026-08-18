@@ -1,22 +1,10 @@
 "use client";
 
-// Mostra a cifra/tablatura COMPLETA (lista ordenada de NotaEsperada) rolando
-// em sincronia com o tempo decorrido (fornecido pelo metrônomo, ver
-// hooks/useMetronomo.ts) — resolve o pedido de "mostrar cifra ou tablatura
-// completa e ir acompanhando conforme decorrer a música" em vez de só
-// exibir a última nota tocada.
-//
-// TABLATURA mostra posição no braço (corda/casa), calculada no backend
-// (TablaturaService) a partir da frequência da nota + afinação do
-// instrumento — vem em nota.corda/nota.casa. Instrumento sem afinação
-// conhecida no backend não recebe corda/casa; nesse caso cai no fallback
-// abaixo e mostra o nome da nota mesmo em modo tablatura, em vez de quebrar.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Cifra, FormatoCifra, NotaEsperada } from "@/lib/types";
 
 export interface CifraViewerProps {
   cifra: Cifra;
-  /** Getter estável (ver useMetronomo) — lido a cada frame, não via prop reativa. */
   obterTempoMs: () => number;
   tocando: boolean;
 }
@@ -82,7 +70,7 @@ const NotaRow = memo(function NotaRow({
   return (
     <li
       ref={linhaRef}
-      className={`flex items-center justify-between rounded px-3 py-1.5 text-sm transition-colors ${estiloEstado}`}
+      className={`flex shrink-0 flex-col items-center gap-0.5 rounded px-3 py-1.5 text-sm transition-colors ${estiloEstado}`}
     >
       <span>{formatarNota(nota, formato)}</span>
       <span className="text-xs text-zinc-500 dark:text-zinc-500">
@@ -124,10 +112,11 @@ export function CifraViewer({ cifra, obterTempoMs, tocando }: CifraViewerProps) 
   }, [notas, tocando, obterTempoMs]);
 
   useEffect(() => {
-    if (indiceAtual < 0) return;
+    if (indiceAtual < 0) return;    
     linhasRef.current[indiceAtual]?.scrollIntoView({
       behavior: "smooth",
-      block: "center",
+      inline: "center",
+      block: "nearest",
     });
   }, [indiceAtual]);
 
@@ -138,10 +127,7 @@ export function CifraViewer({ cifra, obterTempoMs, tocando }: CifraViewerProps) 
         {cifra.instrumento}
       </h2>
 
-      <ul
-        ref={containerRef}
-        className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto"
-      >
+      <ul ref={containerRef} className="flex flex-row gap-1 overflow-x-auto">
         {notas.map((nota, index) => (
           <NotaRow
             key={`${nota.ordem}-${nota.timestampMs}`}

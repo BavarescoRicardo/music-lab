@@ -1,20 +1,5 @@
 "use client";
 
-// Pauta gráfica de tablatura (estilo Songsterr): N linhas horizontais, uma
-// por corda, com o número da casa desenhado na linha certa. O cursor de
-// reprodução usa o mesmo obterTempoMs() do metrônomo que o CifraViewer já
-// usa — não é um segundo relógio, só outra forma de desenhar a mesma fonte
-// de tempo.
-//
-// corda/casa já vêm prontos por nota (NotaEsperada.corda/.casa), calculados
-// no backend a partir de frequenciaHz + afinação do instrumento
-// (TablaturaService) — não existe coluna nova nem migração envolvida aqui,
-// é o mesmo campo opcional que o CifraViewer já consome no fallback em texto.
-//
-// Só deve ser usado quando pelo menos uma nota tiver corda/casa definidos
-// (instrumento com afinação conhecida no backend). Sem isso, quem chama deve
-// cair pro CifraViewer, que já cobre o caso "sem posição no braço" mostrando
-// o nome da nota.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Cifra, NotaEsperada } from "@/lib/types";
 
@@ -25,13 +10,11 @@ export interface TabStaffProps {
   tocando: boolean;
 }
 
-const PX_POR_MS = 0.08; // 80px por segundo de música
+const PX_POR_MS = 0.08; 
 const ALTURA_ENTRE_CORDAS = 28;
 const PADDING_VERTICAL = 20;
-const PADDING_FINAL = 200; // espaço depois da última nota, pra sobrar tela após o fim
+const PADDING_FINAL = 200;
 
-// Só decide quantas linhas desenhar por padrão — a posição real de cada nota
-// já vem calculada do backend em nota.corda, isso aqui não afeta esse cálculo.
 const NUM_CORDAS_POR_INSTRUMENTO: Record<string, number> = {
   violao: 6,
   guitarra: 6,
@@ -48,7 +31,6 @@ function normalizar(nome: string): string {
     .trim();
 }
 
-/** Mesma lógica do CifraViewer: índice da nota cuja janela contém tempoMs, avançando um cursor monotônico. */
 function calcularIndiceAtual(
   notas: NotaEsperada[],
   tempoMs: number,
@@ -149,8 +131,6 @@ export function TabStaff({ cifra, obterTempoMs, tocando }: TabStaffProps) {
         setIndiceAtual(novoIndice);
       }
 
-      // Auto-scroll horizontal pra manter o cursor visível, só durante a
-      // reprodução — parado, o usuário pode navegar a pauta livremente.
       const container = containerRef.current;
       if (container && tocando) {
         const playheadX = tempoMs * PX_POR_MS;
