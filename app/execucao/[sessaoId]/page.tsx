@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, use, useCallback } from "react";
+import { Suspense, use, useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -77,7 +77,18 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
     enabled: parametrosCompletos,
   });
 
-  const metronomo = useMetronomo(musicaQuery.data?.bpm ?? 0);
+  // Trocar a velocidade no meio da reprodução dessincronizaria clique/notas
+  // já agendados (ver aviso no cabeçalho de useMetronomo) — por isso o
+  // seletor abaixo fica desabilitado enquanto metronomo.tocando.
+  const [velocidade, setVelocidade] = useState(1);
+
+  // Passar as notas aqui é o que faz o metrônomo também tocar a melodia de
+  // referência (ver useMetronomo) — sem isso, só o clique de tempo soa.
+  const metronomo = useMetronomo(
+    musicaQuery.data?.bpm ?? 0,
+    cifraQuery.data?.notas ?? [],
+    velocidade,
+  );
 
   const {
     conectado,
@@ -187,6 +198,30 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
           Não foi possível carregar a cifra para essa combinação.
         </p>
       )}
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-zinc-500">
+          Velocidade{metronomo.tocando ? " (pausa para mudar)" : ""}
+        </span>
+        <div className="flex gap-1.5">
+          {[0.5, 0.75, 1, 1.25].map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setVelocidade(v)}
+              disabled={metronomo.tocando}
+              aria-pressed={velocidade === v}
+              className={`flex h-9 flex-1 items-center justify-center rounded-full border text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                velocidade === v
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-black/[.08] hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-white/[.06]"
+              }`}
+            >
+              {v === 1 ? "100%" : `${v * 100}%`}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <button
         type="button"
