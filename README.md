@@ -28,22 +28,26 @@ o feedback.
 ## Como funciona (fluxo de uso)
 
 1. **Lista de músicas** — escolhe uma música, com filtro por instrumento
-2. **Configuração** — escolhe o instrumento e o formato (cifra ou tablatura)
+2. **Configuração** — escolhe o instrumento e o formato (cifra ou tablatura);
+   se a música tiver letra cadastrada, já mostra letra + acordes como
+   referência de leitura
 3. **Iniciar** — cria a sessão de prática e abre a tela de execução
-4. **Execução** — a faixa toca, a cifra rola em sincronia, o microfone é
-   capturado localmente e cada nota detectada vira um evento enviado por
-   WebSocket; o backend responde em tempo real com o quão certo/errado (em
-   cents e milissegundos) você tocou aquela nota
+4. **Execução** — o metrônomo (clique + melodia de referência sintetizados)
+   toca, a cifra ou tablatura rola em sincronia, dá pra ajustar a velocidade
+   da prática (50%–125%), o microfone é capturado localmente e cada nota
+   detectada vira um evento enviado por WebSocket; o backend responde em
+   tempo real com o quão certo/errado (em cents e milissegundos) você tocou
+   aquela nota
 5. **Relatório** — acurácia, desvio médio de afinação/timing e o detalhe nota
-   a nota da sessão
+   a nota da sessão *(tela ainda não implementada, ver [status](#status-atual))*
 
 ## Stack
 
 - **[Next.js 16](https://nextjs.org)** (App Router) + **React 19** + **TypeScript**
 - **Tailwind CSS v4** para estilo
-- **[TanStack Query](https://tanstack.com/query)** — cache/estado de servidor (músicas, instrumentos, cifra, relatório)
-- **Zustand** — estado de sessão/áudio em andamento (planejado, ver [status](#status-atual))
-- **Web Audio API** (`AudioWorkletNode`) + **[`pitchy`](https://www.npmjs.com/package/pitchy)** — detecção de pitch (McLeod Pitch Method) 100% no client
+- **[TanStack Query](https://tanstack.com/query)** — cache/estado de servidor (músicas, instrumentos, cifra, letra)
+- **Estado de sessão/áudio** — local (`useState`/`useRef` nos hooks e na tela de execução); sem Zustand nem outra lib de estado global por enquanto
+- **Web Audio API** (`AudioWorkletNode`) + **[`pitchy`](https://www.npmjs.com/package/pitchy)** — detecção de pitch (McLeod Pitch Method) 100% no client; osciladores nativos (`OscillatorNode`) sintetizam o clique do metrônomo e a melodia de referência
 - **WebSocket** nativo do browser — feedback em tempo real, sem biblioteca extra (o backend também é WS nativo, sem STOMP)
 
 ## Decisões de arquitetura que valem a pena explicar
@@ -52,10 +56,21 @@ o feedback.
   (`nota`, `frequenciaHz`, `timestampMs`) chegam ao backend.
 - **`AudioWorkletNode`, não `ScriptProcessorNode`.** O último é deprecated e
   roda na main thread — causaria jank na UI durante a detecção contínua.
-- **O tempo da faixa de áudio é a fonte única de verdade** para a rolagem da
-  cifra (via `requestAnimationFrame` lendo o `currentTime` do player), nunca
-  um `setInterval` separado — evita dessincronia acumulada entre o que se
-  ouve e o que se vê.
+- **Não há player de faixa de áudio gravada — o metrônomo é sintetizado.**
+  O backend guarda `Faixa.caminhoAudio` no banco mas não expõe nenhum
+  endpoint para servir esse arquivo, então `useMetronomo` assume esse papel:
+  agenda um clique no BPM da música e, quando recebe as notas esperadas,
+  também um tom de referência por nota (osciladores Web Audio) — dá pra
+  praticar ouvindo a melodia mesmo sem gravação real. **Recomendado usar
+  fone de ouvido**: sem isso, o próprio tom de referência pode vazar pro
+  microfone e ser lido como nota tocada (a captura desliga
+  `echoCancellation` para não distorcer a leitura de pitch real).
+- **O tempo da prática é a fonte única de verdade** para a rolagem da
+  cifra/tablatura (via `requestAnimationFrame` lendo `audioContext.currentTime`
+  do metrônomo), nunca um `setInterval` separado — evita dessincronia
+  acumulada entre o que se ouve e o que se vê. A velocidade de reprodução
+  (50%–125%) escala esse tempo, mas só pode ser trocada com o metrônomo
+  pausado, pra não dessincronizar cliques/notas já agendados.
 - **Throttling por estabilização, não por tempo.** O detector de pitch roda
   várias vezes por segundo, mas só vira um evento WS quando a mesma nota se
   repete por N leituras consecutivas com clareza suficiente — evita flood de
@@ -68,6 +83,13 @@ o feedback.
   `pitchy` — é compilado à parte para um bundle estático servido de
   `public/worklets/`. O código-fonte continua normal, em TypeScript, em
   `workers/pitch-processor.worklet.ts`.
+- **Letra + acordes em texto são um recurso à parte da cifra de prática.**
+  `Cifra` (nota a nota, com timestamp) alimenta o exercício de pitch
+  matching; `Letra` (texto cru de acorde+letra, tipo Cifra Club/Ultimate
+  Guitar) é só leitura, renderizada em fonte monoespaçada preservando os
+  espaços originais — é o que faz o acorde ficar alinhado em cima da palavra
+  certa. Hoje só o frontend está pronto (`GET /api/musicas/{id}/letra` ainda
+  não existe no backend); a seção some silenciosamente enquanto isso.
 
 ## Status atual
 
@@ -78,14 +100,18 @@ Já implementado:
   (client REST tipado), TanStack Query configurado
 - `/` — lista de músicas com filtro por instrumento
 - `/musicas/[id]/configurar` — seleção de instrumento e formato, com
-  pré-busca da cifra
-- Captura de áudio (`useAudioCapture`) + `AudioWorkletProcessor` com `pitchy`
-- `useExecucaoSocket` (WebSocket da sessão) conectado à captura de áudio em
-  `/execucao/[sessaoId]`
+  pré-busca da cifra e painel opcional de letra+acordes (`LetraViewer`)
+- `/execucao/[sessaoId]` — metrônomo sintetizado (`useMetronomo`) com controle
+  de velocidade, `CifraViewer` (lista rolante) e `TabStaff` (pauta gráfica
+  SVG para tablatura com posição no braço), captura de áudio
+  (`useAudioCapture`) com `AudioWorkletProcessor` + `pitchy`, WebSocket da
+  sessão (`useExecucaoSocket`) com feedback em tempo real
 
-Ainda faltam: `CifraViewer`/`TablaturaViewer`, player da faixa de áudio
-sincronizado, `AfinadorIndicator`/`TimingIndicator`, tela de relatório
-(`/sessoes/[id]/relatorio`) e a store Zustand da sessão.
+Ainda faltam: tela de relatório (`/sessoes/[id]/relatorio`),
+`AfinadorIndicator`/`TimingIndicator` como componentes dedicados (hoje o
+feedback é texto inline), endpoint de letra+acordes no backend, e qualquer
+store de estado global (Zustand ou outra) — por ora estado local é
+suficiente.
 
 ## Rodando localmente
 
@@ -107,10 +133,10 @@ Abra [http://localhost:3000](http://localhost:3000).
 ## Estrutura
 
 ```
-app/                    # rotas (App Router)
-components/              # componentes de UI, organizados por tela
-hooks/                   # useAudioCapture, useExecucaoSocket, ...
-lib/                     # types.ts, api.ts, pitch.ts
+app/                    # rotas (App Router): /, /musicas/[id]/configurar, /execucao/[sessaoId]
+components/              # componentes de UI, organizados por tela (musica/, configuracao/, execucao/)
+hooks/                   # useAudioCapture, useExecucaoSocket, useMetronomo
+lib/                     # types.ts, api.ts, pitch.ts, cifraTexto.ts
 workers/                 # AudioWorkletProcessor (fonte TS)
 scripts/                 # build-worklet.mjs (empacota o worklet)
 spec/                    # especificação completa do frontend

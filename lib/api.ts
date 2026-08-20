@@ -5,6 +5,7 @@ import type {
   Cifra,
   FormatoCifra,
   Instrumento,
+  Letra,
   Musica,
   Relatorio,
   SessaoExecucao,
@@ -110,6 +111,16 @@ export const api = {
   /** GET /api/instrumentos — InstrumentoSelector */
   listarInstrumentos(): Promise<Instrumento[]> {
     return request<Instrumento[]>("/api/instrumentos");
+  },
+
+  /**
+   * GET /api/musicas/{id}/letra — PROPOSTO, endpoint ainda não existe no
+   * backend (ver `Letra` em lib/types.ts). Letra+acordes em texto, só para
+   * leitura (LetraViewer) — não confundir com buscarCifra, que alimenta o
+   * exercício de pitch matching.
+   */
+  buscarLetra(musicaId: number): Promise<Letra> {
+    return request<Letra>(`/api/musicas/${musicaId}/letra`);
   },
 
   /**

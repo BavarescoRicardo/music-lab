@@ -42,6 +42,29 @@ export interface Cifra {
   notas: NotaEsperada[];
 }
 
+/**
+ * Letra + acordes em formato de texto (o "cifra" clássico de sites como
+ * Cifra Club/Ultimate Guitar — acordes alinhados por espaço em cima da
+ * linha de letra correspondente). Distinto de `Cifra` acima: `Cifra`
+ * carrega a sequência de `NotaEsperada` usada no exercício de afinação
+ * (pitch matching nota-a-nota); `Letra` é só para leitura/acompanhamento
+ * visual, não participa da comparação de pitch nem do WS de execução.
+ *
+ * PROPOSTO — ainda não existe no contrato do backend (sem endpoint hoje).
+ * Endpoint sugerido: `GET /api/musicas/{id}/letra`. `conteudo` é o bloco
+ * de texto cru (chord+letra, alinhamento por espaço) — igual ao que se
+ * copia direto de um site de cifra. Renderizar sempre com fonte
+ * monoespaçada e `white-space: pre` (ver `LetraViewer`), nunca reformatar
+ * ou colapsar espaços, senão o alinhamento acorde/palavra quebra.
+ */
+export interface Letra {
+  id: number;
+  musicaId: number;
+  conteudo: string;
+  /** Créditos/origem da transcrição (ex.: "Ultimate Guitar — deafeNiNg_Mr.M"), opcional. */
+  fonte: string | null;
+}
+
 export interface SessaoExecucao {
   id: number;
   musicaId: number;

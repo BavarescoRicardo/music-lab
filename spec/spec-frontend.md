@@ -2,9 +2,11 @@
 
 ## Visão Geral
 
-Frontend em React/Next.js do MusicLab Instrument. Responsável por: capturar áudio do microfone e detectar pitch localmente (client-side), tocar a faixa de áudio do instrumento selecionado, exibir a cifra/tablatura rolando sincronizada ao tempo da música, e mostrar feedback em tempo real recebido do backend via WebSocket.
+Frontend em React/Next.js do MusicLab Instrument. Responsável por: capturar áudio do microfone e detectar pitch localmente (client-side), sintetizar o metrônomo/melodia de referência que dá o tempo da prática, exibir a cifra/tablatura rolando sincronizada a esse tempo, e mostrar feedback em tempo real recebido do backend via WebSocket.
 
-Este documento assume o backend descrito em `spec/backend-spec.md` (ou equivalente) como contrato fixo — os tipos e mensagens aqui espelham exatamente os DTOs já definidos lá.
+Este documento assume o backend descrito em `spec/backend-spec.md` (ou equivalente) como contrato fixo — os tipos e mensagens aqui espelham exatamente os DTOs já definidos lá, exceto onde marcado **PROPOSTO** (extensão sugerida pelo frontend, ainda sem endpoint no backend).
+
+> Este spec é vivo — atualizar junto com o código sempre que uma decisão de arquitetura mudar (como aconteceu com a faixa de áudio, ver "Sincronização" abaixo). Documentação desalinhada do código é pior do que nenhuma.
 
 ---
 
@@ -12,11 +14,11 @@ Este documento assume o backend descrito em `spec/backend-spec.md` (ou equivalen
 
 ### Stack Tecnológica
 
-- **Framework**: Next.js 15 (App Router), React 19, TypeScript
-- **Estilização**: Tailwind CSS
-- **Estado de servidor**: TanStack Query (cache de `/api/musicas`, `/api/instrumentos`, relatório)
-- **Estado de sessão/áudio**: Zustand (estado da execução em andamento, captura ativa, último feedback)
-- **Áudio**: Web Audio API + `AudioWorkletNode` (processamento fora da main thread) + [`pitchy`](https://www.npmjs.com/package/pitchy) (implementação do algoritmo McLeod Pitch Method, similar ao YIN, em JS/TS)
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript
+- **Estilização**: Tailwind CSS v4
+- **Estado de servidor**: TanStack Query (cache de `/api/musicas`, `/api/instrumentos`, cifra, letra)
+- **Estado de sessão/áudio**: local (`useState`/`useRef` nos hooks e componentes de tela) — **não há Zustand no projeto** (não é uma dependência instalada); cada tela de execução monta seu próprio estado a partir dos hooks abaixo. Uma store global fica para evolução futura se a complexidade justificar.
+- **Áudio**: Web Audio API + `AudioWorkletNode` (processamento fora da main thread) + [`pitchy`](https://www.npmjs.com/package/pitchy) (implementação do algoritmo McLeod Pitch Method, similar ao YIN, em JS/TS) para captura; osciladores nativos (`OscillatorNode`) para o clique do metrônomo e o tom de referência de cada nota
 - **Comunicação tempo real**: WebSocket nativo do browser (sem biblioteca extra — o backend também é WS nativo, sem STOMP)
 
 ### Decisões Arquiteturais
@@ -27,67 +29,82 @@ Nenhum áudio bruto trafega pela rede. O microfone é processado localmente; ape
 **`AudioWorkletNode`, não `ScriptProcessorNode`**
 `ScriptProcessorNode` é deprecated e roda na main thread, causando jank na UI durante detecção contínua. Usar `AudioWorkletNode` processa os samples em uma thread de áudio dedicada.
 
-**Tempo da música = fonte única de verdade**
-A rolagem da cifra/tablatura é sincronizada ao `currentTime` do elemento de áudio que toca a faixa (stem), não a um timer (`setInterval`) independente. Isso evita dessincronia acumulada entre o que o usuário ouve e o que vê na tela — problema comum em players que usam timers separados.
+**Sem player de faixa de áudio real — metrônomo sintetizado é a fonte de tempo**
+O spec original previa um `<audio>`/`AudioBufferSourceNode` tocando a stem gravada do instrumento (`useFaixaPlayer.ts`). Isso não existe: o backend guarda `Faixa.caminhoAudio` no banco mas não expõe nenhum controller para servir esse arquivo. `useMetronomo.ts` assume o papel da faixa: sintetiza um clique de tempo (BPM da música) e, quando recebe as `NotaEsperada`, também toca um tom de referência (`OscillatorNode` senoidal) na frequência/timestamp/duração de cada nota — dá pra praticar ouvindo a melodia mesmo sem gravação real. O relógio único de sincronismo continua sendo **derivado de `audioContext.currentTime`** (monotônico, sem drift), nunca `setInterval` — mesmo princípio do spec original, só que a fonte de tempo é o próprio `AudioContext` do metrônomo em vez do `currentTime` de um elemento `<audio>`.
+
+> ⚠️ Risco de falso positivo conhecido: o tom de referência sai pelo alto-falante e, como `useAudioCapture` desliga `echoCancellation` (necessário para não distorcer a leitura de pitch real), esse tom pode vazar pro microfone e ser detectado como "nota tocada" sem fone de ouvido. Mitigar isso (ex.: silenciar a captura durante a janela de cada nota de referência) fica para evolução futura — por ora, uso de fone é responsabilidade do usuário.
+
+**Controle de velocidade de prática**
+A tela de execução expõe 4 velocidades (50%/75%/100%/125%) que escalam clique e notas de referência em tempo real — como é síntese (não `playbackRate` de áudio gravado), não há efeito "esquilo" no pitch. `obterTempoMs()` sempre retorna **tempo de música** (a mesma unidade de `NotaEsperada.timestampMs`), nunca tempo de parede — a comparação de timing no backend depende disso. O seletor de velocidade fica desabilitado enquanto o metrônomo está tocando: trocar velocidade no meio de um segmento já agendado dessincronizaria clique/notas/relógio (ver comentário no topo de `useMetronomo.ts`); a mudança só é aplicada no próximo `iniciar()`, que reagenda a partir da posição pausada.
+
+**Tempo da prática = fonte única de verdade**
+A rolagem da cifra/tablatura é sincronizada ao `obterTempoMs()` do metrônomo, lido a cada `requestAnimationFrame` — nunca um `setInterval` independente. Isso evita dessincronia acumulada entre o que o usuário ouve e o que vê na tela — problema comum em players que usam timers separados.
 
 **Throttling de envio de eventos WS**
-O detector de pitch roda a cada frame de áudio (várias vezes por segundo), mas nem toda leitura deve virar uma mensagem WS. Envia-se um evento apenas quando a nota detectada estabiliza (mesma nota por N frames consecutivos) ou muda em relação à última enviada — evita flood de mensagens e leituras espúrias de transição entre notas.
+O detector de pitch roda a cada frame de áudio (várias vezes por segundo), mas nem toda leitura deve virar uma mensagem WS. Envia-se um evento apenas quando a nota detectada estabiliza (mesma nota por N frames consecutivos, com clareza acima de um limiar) — evita flood de mensagens e leituras espúrias de transição entre notas.
+
+**`AudioWorkletProcessor` pré-empacotado com esbuild**
+O Turbopack (bundler padrão do Next.js aqui) ainda não resolve `import.meta.url` para AudioWorklets, então `workers/pitch-processor.worklet.ts` — que importa `pitchy` — não pode ser carregado via `new URL(..., import.meta.url)` direto no código. Em vez disso, `scripts/build-worklet.mjs` compila esse arquivo à parte para um bundle estático servido de `public/worklets/pitch-processor.worklet.js`, rodado automaticamente antes de `dev`/`build` (`predev`/`prebuild` no `package.json`). O código-fonte continua normal, em TypeScript.
 
 ---
 
 ## Estrutura de Pastas (Next.js App Router)
 
+Estrutura real do repositório (raiz do projeto, sem `src/`):
+
 ```
-src/
+music-lab/
 ├── app/
-│   ├── page.tsx                          # lista de músicas
-│   ├── musicas/[id]/configurar/page.tsx  # seleção de instrumento + formato
-│   ├── execucao/[sessaoId]/page.tsx      # tela de execução
-│   └── sessoes/[id]/relatorio/page.tsx   # relatório pós-execução
+│   ├── page.tsx                            # lista de músicas
+│   ├── musicas/[id]/configurar/page.tsx    # seleção de instrumento + formato, letra/acordes de referência
+│   ├── execucao/[sessaoId]/page.tsx        # tela de execução (metrônomo, captura, feedback)
+│   ├── get-query-client.ts                 # helper de TanStack Query (server/client)
+│   └── providers.tsx                       # QueryClientProvider
 ├── components/
 │   ├── musica/
 │   │   ├── MusicaList.tsx
-│   │   └── MusicaCard.tsx
+│   │   ├── MusicaCard.tsx
+│   │   └── LetraViewer.tsx                 # letra+acordes em texto (ver seção "Letra")
 │   ├── configuracao/
 │   │   ├── InstrumentoSelector.tsx
 │   │   └── FormatoSelector.tsx
-│   ├── execucao/
-│   │   ├── CifraViewer.tsx
-│   │   ├── TablaturaViewer.tsx
-│   │   ├── AfinadorIndicator.tsx          # medidor visual de desvio (cents)
-│   │   └── TimingIndicator.tsx
-│   └── relatorio/
-│       └── RelatorioView.tsx
+│   └── execucao/
+│       ├── CifraViewer.tsx                 # lista rolante de NotaEsperada (nome da nota ou posição no braço)
+│       └── TabStaff.tsx                    # pauta gráfica SVG (corda × tempo), só quando corda/casa vêm preenchidos
 ├── hooks/
-│   ├── useAudioCapture.ts                 # getUserMedia + AudioWorklet + pitchy
-│   ├── useExecucaoSocket.ts               # WebSocket da sessão
-│   └── useFaixaPlayer.ts                  # controle do <audio> da stem
+│   ├── useAudioCapture.ts                  # getUserMedia + AudioWorklet + pitchy
+│   ├── useExecucaoSocket.ts                # WebSocket da sessão
+│   └── useMetronomo.ts                     # clique + melodia de referência sintetizados; fonte de tempo da prática
 ├── lib/
-│   ├── api.ts                             # client REST tipado
-│   ├── pitch.ts                           # freq -> nome de nota, cálculo auxiliar
-│   └── types.ts                           # tipos espelhando os DTOs do backend
-├── store/
-│   └── execucaoStore.ts                   # Zustand: estado da sessão ativa
-└── workers/
-    └── pitch-processor.worklet.ts         # AudioWorkletProcessor
+│   ├── api.ts                              # client REST tipado
+│   ├── pitch.ts                            # freq -> nome de nota, cálculo auxiliar
+│   ├── cifraTexto.ts                       # classificação de linha (seção/acordes/letra) para LetraViewer
+│   └── types.ts                            # tipos espelhando os DTOs do backend
+├── workers/
+│   └── pitch-processor.worklet.ts          # AudioWorkletProcessor (fonte TS)
+├── public/worklets/                        # bundle do worklet gerado por scripts/build-worklet.mjs (não editar à mão)
+└── scripts/
+    └── build-worklet.mjs                   # empacota workers/pitch-processor.worklet.ts com esbuild
 ```
+
+**Ainda não existem** (previstos no fluxo mas não implementados): `app/sessoes/[id]/relatorio/page.tsx`, `components/relatorio/RelatorioView.tsx`, `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (hoje o feedback é renderizado inline em `ExecucaoPage`), qualquer store Zustand.
 
 ---
 
 ## Rotas / Páginas
 
-| Rota | Descrição |
-|------|-----------|
-| `/` | Lista de músicas (`MusicaList`), com filtro por instrumento |
-| `/musicas/[id]/configurar` | Seleciona instrumento e formato (cifra/tablatura) antes de iniciar |
-| `/execucao/[sessaoId]` | Tela principal: toca a faixa, rola a cifra, captura áudio, mostra feedback em tempo real |
-| `/sessoes/[id]/relatorio` | Relatório de desempenho pós-execução |
+| Rota | Descrição | Status |
+|------|-----------|--------|
+| `/` | Lista de músicas (`MusicaList`), com filtro por instrumento | ✅ implementado |
+| `/musicas/[id]/configurar` | Seleciona instrumento e formato (cifra/tablatura); mostra letra+acordes de referência (`LetraViewer`) se disponível | ✅ implementado |
+| `/execucao/[sessaoId]` | Tela principal: metrônomo/melodia de referência tocam, cifra/tablatura rola, captura áudio, mostra feedback em tempo real, controle de velocidade | ✅ implementado |
+| `/sessoes/[id]/relatorio` | Relatório de desempenho pós-execução | 🚧 não implementado — `finalizar()` em `ExecucaoPage` já navega para essa rota, mas a página ainda não existe |
 
 ---
 
 ## Tipos (espelhando os DTOs do backend)
 
-Manter em `lib/types.ts` — os nomes de campo devem bater exatamente com o JSON do backend (evita mapeamento manual).
+Mantido em `lib/types.ts` — os nomes de campo devem bater exatamente com o JSON do backend (evita mapeamento manual). Cópia fiel do arquivo atual:
 
 ```typescript
 // Domínio (REST)
@@ -115,6 +132,10 @@ export interface NotaEsperada {
   timestampMs: number;
   duracaoMs: number;
   ordem: number;
+  /** Posição no braço (1 = corda mais aguda). Só vem preenchido quando a cifra foi buscada com formato=TABLATURA e o instrumento tem afinação conhecida no backend (ver TablaturaService). */
+  corda?: number;
+  /** Casa/traste correspondente a `corda`. Só vem preenchido junto com `corda`. */
+  casa?: number;
 }
 
 export interface Cifra {
@@ -124,11 +145,31 @@ export interface Cifra {
   notas: NotaEsperada[];
 }
 
+/**
+ * Letra + acordes em formato de texto (o "cifra" clássico de sites como
+ * Cifra Club/Ultimate Guitar — acordes alinhados por espaço em cima da
+ * linha de letra correspondente). Distinto de `Cifra` acima: `Cifra`
+ * carrega a sequência de `NotaEsperada` usada no exercício de afinação
+ * (pitch matching nota-a-nota); `Letra` é só para leitura/acompanhamento
+ * visual, não participa da comparação de pitch nem do WS de execução.
+ *
+ * PROPOSTO — ainda não existe no contrato do backend (sem endpoint hoje).
+ * Ver seção "Letra e Acordes (texto)" abaixo.
+ */
+export interface Letra {
+  id: number;
+  musicaId: number;
+  conteudo: string;
+  fonte: string | null;
+}
+
 export interface SessaoExecucao {
   id: number;
   musicaId: number;
   musicaTitulo: string;
   instrumento: string;
+  /** Formato escolhido ao iniciar a sessão — ecoa o que foi enviado em POST /api/sessoes (ver CriarSessaoPayload#formato). */
+  formato: FormatoCifra;
   iniciadaEm: string;
   finalizadaEm: string | null;
 }
@@ -167,6 +208,10 @@ export interface FeedbackWsMessage {
   desvioTimingMs: number;
   correta: boolean;
   mensagem: string;
+  /** Posição no braço da nota esperada (1 = corda mais aguda). Só vem preenchido quando a sessão foi iniciada em formato=TABLATURA e o instrumento tem afinação conhecida no backend. */
+  corda?: number;
+  /** Casa/traste correspondente a `corda`. Só vem preenchido junto com `corda`. */
+  casa?: number;
 }
 ```
 
@@ -176,18 +221,39 @@ export interface FeedbackWsMessage {
 
 `lib/api.ts` centraliza as chamadas. Base URL vinda de `NEXT_PUBLIC_API_URL`.
 
-| Método | Endpoint | Uso no frontend |
-|--------|----------|------------------|
-| GET | `/api/musicas?instrumentoId=` | `MusicaList` (TanStack Query, cache 5min) |
-| GET | `/api/musicas/{id}` | pré-carregar detalhe na tela de configuração |
-| GET | `/api/musicas/{id}/cifra?instrumentoId=&formato=` | `CifraViewer`/`TablaturaViewer`, carregado antes de iniciar a sessão |
-| GET | `/api/instrumentos` | `InstrumentoSelector` |
-| POST | `/api/sessoes` | ao clicar "Iniciar" — retorna `sessaoId` usado para abrir o WS |
-| GET | `/api/sessoes/{id}/relatorio` | tela de relatório |
+| Método | Endpoint | Uso no frontend | Status |
+|--------|----------|------------------|--------|
+| GET | `/api/musicas?instrumentoId=` | `MusicaList` (TanStack Query) | ✅ |
+| GET | `/api/musicas/{id}` | pré-carregar detalhe na tela de configuração e na tela de execução (mesma query key nas duas) | ✅ |
+| GET | `/api/musicas/{id}/cifra?instrumentoId=&formato=` | `CifraViewer`/`TabStaff`, carregado antes de iniciar a sessão e de novo na execução (mesma query key) | ✅ |
+| GET | `/api/instrumentos` | `InstrumentoSelector` | ✅ |
+| POST | `/api/sessoes` | ao clicar "Iniciar" — retorna `sessaoId` usado para abrir o WS; `musicaId`/`instrumentoId`/`formato` são repassados via query string para `/execucao/[sessaoId]` porque `SessaoExecucao` não carrega `instrumentoId` | ✅ |
+| GET | `/api/sessoes/{id}/relatorio` | tela de relatório | 🚧 chamada existe em `lib/api.ts`, tela ainda não implementada |
+| GET | `/api/musicas/{id}/letra` | `LetraViewer` na tela de configuração | 🧩 **PROPOSTO** — endpoint ainda não existe no backend; `api.buscarLetra` já está pronto no frontend e falha silenciosamente (`retry: false`, sem exibir erro) enquanto o endpoint não existir, ver seção "Letra e Acordes" |
 
 Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query — evitar `useEffect` manual para fetch.
 
 > **`usuarioId` em `POST /api/sessoes`**: o backend exige `usuarioId` no body (`IniciarSessaoRequest`, `@NotNull`) e não há tela de login/seleção de usuário no MVP. Enquanto isso, `getUsuarioIdAtual()` em `lib/api.ts` lê `NEXT_PUBLIC_USUARIO_ID` — o id precisa existir previamente na tabela `usuarios` do backend (não há endpoint para criar usuário via API). Ver "Evolução Futura".
+
+---
+
+## Letra e Acordes (texto)
+
+Além da `Cifra` (sequência de `NotaEsperada` para o exercício de pitch matching), a tela de configuração mostra opcionalmente a letra da música com os acordes posicionados por cima — o formato clássico de sites de cifra (Cifra Club, Ultimate Guitar), útil como referência de leitura antes/durante a prática. Isso é um recurso **separado** de `Cifra`: não participa da comparação de pitch nem do WS de execução, é só leitura.
+
+- **Tipo**: `Letra` (`lib/types.ts`) — `conteudo` é o bloco de texto cru (acordes + letra, alinhados por espaço), exatamente como copiado de um site de cifra. Não há parsing estruturado linha a linha no tipo — o alinhamento vem inteiramente das colunas de espaço do próprio texto.
+- **Endpoint**: `GET /api/musicas/{id}/letra` — **proposto, ainda não implementado no backend**. Sugestão de schema:
+  ```sql
+  CREATE TABLE letras (
+      id SERIAL PRIMARY KEY,
+      musica_id INTEGER NOT NULL REFERENCES musicas(id) UNIQUE,
+      conteudo TEXT NOT NULL,   -- bloco cru, acordes alinhados por espaço sobre a letra
+      fonte VARCHAR(255),       -- opcional: crédito/origem da transcrição
+      criado_em TIMESTAMP NOT NULL DEFAULT now()
+  );
+  ```
+- **Renderização** (`components/musica/LetraViewer.tsx`): `<pre>` com fonte monoespaçada e `white-space: pre` — nunca reformatar ou colapsar espaços, senão o alinhamento acorde↔palavra quebra. `lib/cifraTexto.ts` classifica cada linha (`secao` | `acordes` | `letra` | `vazia`) só para estilização (cor/peso), por heurística de regex — não altera texto nem espaçamento.
+- **Falha graciosa**: `app/musicas/[id]/configurar/page.tsx` busca a letra com `useQuery({ retry: false })` e só renderiza `LetraViewer` em `isSuccess`; enquanto o endpoint não existir no backend, a seção simplesmente não aparece, sem bloquear o resto da tela nem mostrar erro.
 
 ---
 
@@ -198,7 +264,7 @@ Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query 
 - Abre `ws://.../ws/execucao/{sessaoId}` assim que a sessão é criada (`POST /api/sessoes` resolve → conecta)
 - Expõe `enviarNotaTocada(evento: NotaTocadaWsMessage)` e um estado `ultimoFeedback: FeedbackWsMessage | null`
 - Cleanup: fecha a conexão no `useEffect` de desmontagem do componente da tela de execução — o backend limpa a sessão em memória quando a conexão cai, então isso precisa ser confiável (não depender só do timeout do browser)
-- Reconexão: não é necessária no MVP — se cair, encerra a sessão de prática com uma mensagem de erro na UI (retomar sessão fica para evolução futura)
+- Reconexão: não é necessária no MVP — se cair inesperadamente, encerra a sessão de prática com uma mensagem de erro na UI (retomar sessão fica para evolução futura)
 
 ---
 
@@ -207,35 +273,42 @@ Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query 
 Fluxo em `useAudioCapture.ts`:
 
 1. `navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } })` — cancelamento de eco/ruído do browser distorce a leitura de pitch, então deve ser desabilitado
-2. `AudioContext` + `MediaStreamAudioSourceNode` conectado a um `AudioWorkletNode` (`workers/pitch-processor.worklet.ts`)
+2. `AudioContext` + `MediaStreamAudioSourceNode` conectado a um `AudioWorkletNode` (`workers/pitch-processor.worklet.ts`, carregado do bundle pré-empacotado em `public/worklets/pitch-processor.worklet.js`)
 3. O worklet acumula samples em buffer e roda `pitchy` (McLeod Pitch Method) a cada janela (~2048 samples), retornando frequência + clareza (confidence)
 4. `lib/pitch.ts` converte Hz → nome de nota + oitava (ex: `293.66` → `D4`)
-5. Lógica de estabilização: só considera a nota "tocada" se a mesma nota se repetir por N leituras consecutivas com clareza acima de um limiar — evita ruído/harmônicos disparando notas falsas
-6. Ao estabilizar uma nova nota, chama `enviarNotaTocada` do hook do WebSocket
+5. Lógica de estabilização: só considera a nota "tocada" se a mesma nota se repetir por N leituras consecutivas (`LEITURAS_PARA_ESTABILIZAR = 4`) com clareza acima de um limiar (`LIMIAR_CLAREZA = 0.9`) — evita ruído/harmônicos disparando notas falsas
+6. Ao estabilizar uma nova nota, chama `onNotaEstabilizada` — a tela de execução usa isso para montar o `NotaTocadaWsMessage` (anexando `timestampMs` vindo de `metronomo.obterTempoMs()`, nunca `Date.now()`) e enviar via `enviarNotaTocada` do `useExecucaoSocket`
 
 ---
 
-## Sincronização Faixa de Áudio × Cifra
+## Sincronização Metrônomo × Cifra
 
-`useFaixaPlayer.ts` controla um `<audio>` (ou `AudioBufferSourceNode`) tocando a stem do instrumento. O `CifraViewer`/`TablaturaViewer` lê o `currentTime` desse player a cada `requestAnimationFrame` e calcula a posição de rolagem com base nos `timestampMs` das `NotaEsperada` — não usa timer próprio, para não dessincronizar do áudio.
+`useMetronomo.ts` é a fonte de tempo da prática (ver decisão arquitetural acima) — não existe player de faixa de áudio gravada. Ele expõe `obterTempoMs()` (getter estável, via refs, chamado a cada frame sem causar re-render) e agenda via Web Audio API:
+
+- um **clique** de tempo, no BPM da música, escalado pela velocidade escolhida;
+- opcionalmente, quando `notas: NotaEsperada[]` é passado, um **tom de referência** (oscilador senoidal) por nota, na frequência/timestamp/duração esperados — dá pra ouvir a melodia mesmo sem faixa gravada.
+
+`CifraViewer`/`TabStaff` leem `obterTempoMs()` a cada `requestAnimationFrame` e calculam a posição de rolagem/destaque com base nos `timestampMs` das `NotaEsperada` — não usam timer próprio, para não dessincronizar do metrônomo. `TabStaff` também usa esse tempo para posicionar um playhead (linha vertical) sobre a pauta SVG e faz auto-scroll horizontal.
+
+`TabStaff` só é usado quando `formato === "TABLATURA"` **e** ao menos uma nota vem com `corda`/`casa` preenchidos (backend conhece a afinação do instrumento); caso contrário a tela cai para `CifraViewer`, que mostra o nome da nota mesmo em modo tablatura.
 
 ---
 
 ## Fluxo de Telas (MVP)
 
 1. **`/`** — usuário vê lista de músicas, pode filtrar por instrumento
-2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente
+2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente; se `GET /api/musicas/{id}/letra` existir, mostra letra+acordes de referência
 3. Clique em "Iniciar":
    - `POST /api/sessoes` → recebe `sessaoId`
-   - Redireciona para `/execucao/[sessaoId]`
+   - Redireciona para `/execucao/[sessaoId]?musicaId=&instrumentoId=&formato=` (esses três params vêm da URL porque `SessaoExecucao` não carrega `instrumentoId`, e são necessários para refazer as mesmas queries de música/cifra — já em cache — nessa tela)
 4. **`/execucao/[sessaoId]`**:
    - Conecta WebSocket
-   - Solicita permissão de microfone (se negada, mostra estado de erro claro, não trava a tela)
-   - Toca a faixa de áudio
-   - Cifra/tablatura rola em sincronia
-   - A cada nota tocada, `AfinadorIndicator` e `TimingIndicator` atualizam com base no `FeedbackWsMessage` recebido
-5. Ao fim da faixa (ou botão "Finalizar"): fecha o WebSocket, redireciona para `/sessoes/[id]/relatorio`
-6. **`/sessoes/[id]/relatorio`** — `GET /api/sessoes/{id}/relatorio`, exibe acurácia, desvio médio e tabela de detalhes por nota
+   - Usuário escolhe a velocidade de prática (50/75/100/125%), só habilitado enquanto pausado
+   - Ao clicar "Iniciar prática": solicita permissão de microfone (se negada, mostra estado de erro claro, não trava a tela) e inicia o metrônomo/melodia de referência dentro do mesmo gesto de clique (autoplay policy)
+   - Cifra/tablatura rola em sincronia com `obterTempoMs()` do metrônomo
+   - A cada nota tocada estabilizada, o evento é enviado por WS e o `FeedbackWsMessage` recebido é exibido inline (desvio em cents/ms, posição no braço se aplicável)
+5. Botão "Finalizar": pausa o metrônomo, para a captura, fecha o WebSocket (no unmount) e redireciona para `/sessoes/[id]/relatorio`
+6. **`/sessoes/[id]/relatorio`** — 🚧 ainda não implementado. Quando existir: `GET /api/sessoes/{id}/relatorio`, exibindo acurácia, desvio médio e tabela de detalhes por nota
 
 ---
 
@@ -245,7 +318,10 @@ Fluxo em `useAudioCapture.ts`:
 ```
 NEXT_PUBLIC_API_URL=http://localhost:8080
 NEXT_PUBLIC_WS_URL=ws://localhost:8080
+NEXT_PUBLIC_USUARIO_ID=1
 ```
+
+`NEXT_PUBLIC_USUARIO_ID` precisa ser o id de um usuário já existente na tabela `usuarios` do backend (sem tela de login no MVP, ver `getUsuarioIdAtual()` em `lib/api.ts`).
 
 Backend já expõe CORS liberado para `http://localhost:3000` (dev server do Next.js), conforme spec do backend.
 
@@ -254,17 +330,22 @@ Backend já expõe CORS liberado para `http://localhost:3000` (dev server do Nex
 ## Considerações de Performance
 
 - Processamento de pitch roda em `AudioWorklet` (thread de áudio), nunca na main thread
-- Rolagem da cifra usa `requestAnimationFrame`, nunca `setInterval`
+- Rolagem da cifra/tablatura usa `requestAnimationFrame`, nunca `setInterval`
 - Envio de eventos WS é throttled pela lógica de estabilização de nota (ver seção de captura), não por taxa fixa de tempo
-- `TanStack Query` evita refetch desnecessário de músicas/instrumentos entre navegações
+- `TanStack Query` evita refetch desnecessário de músicas/instrumentos/cifra entre navegações (mesmas query keys reaproveitadas entre `/configurar` e `/execucao`)
 
 ---
 
 ## Evolução Futura
 
-- Afinador visual estilo "agulha" (ponteiro analógico) para o desvio em cents
-- Modo escuro
+- Tela de relatório (`/sessoes/[id]/relatorio`) e `RelatorioView`
+- `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (estilo "agulha"/ponteiro analógico), hoje o feedback é só texto inline
+- Endpoint real de faixa de áudio no backend (`Faixa.caminhoAudio` já existe no banco, sem controller) para tocar a gravação de verdade em vez do metrônomo sintetizado — ou manter o sintetizado como modo alternativo
+- Endpoint `GET /api/musicas/{id}/letra` no backend (ver seção "Letra e Acordes") — hoje só o frontend está pronto
+- Mitigar o falso positivo de pitch causado pelo próprio tom de referência do metrônomo vazando pro microfone sem fone de ouvido
+- Modo escuro (parcialmente coberto via classes `dark:` do Tailwind, não é um toggle explícito de UI ainda)
 - PWA / instalável em mobile, para uso com o instrumento físico ao lado
 - Reconexão automática de WebSocket com retomada de sessão
-- Suporte a múltiplos formatos de tablatura por tipo de instrumento (violão de 6 cordas vs baixo de 4 cordas)
+- Suporte a múltiplos formatos de tablatura por tipo de instrumento (violão de 6 cordas vs baixo de 4 cordas) — `TabStaff` já lê um mapa `NUM_CORDAS_POR_INSTRUMENTO` como fallback quando o backend não manda `corda`/`casa`
 - Autenticação/login real, substituindo o `NEXT_PUBLIC_USUARIO_ID` fixo por um usuário autenticado
+- Store Zustand para estado de sessão, se a complexidade local (hooks + refs) deixar de ser suficiente

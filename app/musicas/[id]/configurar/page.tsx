@@ -7,6 +7,7 @@ import { api, getUsuarioIdAtual } from "@/lib/api";
 import type { FormatoCifra } from "@/lib/types";
 import { InstrumentoSelector } from "@/components/configuracao/InstrumentoSelector";
 import { FormatoSelector } from "@/components/configuracao/FormatoSelector";
+import { LetraViewer } from "@/components/musica/LetraViewer";
 
 export default function ConfigurarPage({
   params,
@@ -37,6 +38,16 @@ export default function ConfigurarPage({
         formato: formato as FormatoCifra,
       }),
     enabled: instrumentoId !== undefined && formato !== undefined,
+  });
+
+  // Só leitura/referência visual — não bloqueia "podeIniciar" nem entra no
+  // fluxo de execução. Endpoint ainda não existe no backend (ver
+  // api.buscarLetra em lib/api.ts), então erro aqui é silencioso: a seção
+  // some, sem alarmar o usuário por um recurso opcional indisponível.
+  const letraQuery = useQuery({
+    queryKey: ["letra", musicaId],
+    queryFn: () => api.buscarLetra(musicaId),
+    retry: false,
   });
 
   const iniciarSessao = useMutation({
@@ -86,6 +97,8 @@ export default function ConfigurarPage({
           </p>
         </div>
       )}
+
+      {letraQuery.isSuccess && <LetraViewer letra={letraQuery.data} />}
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Instrumento</h2>
