@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, getUsuarioIdAtual } from "@/lib/api";
@@ -41,12 +42,12 @@ export default function ConfigurarPage({
   });
 
   // Só leitura/referência visual — não bloqueia "podeIniciar" nem entra no
-  // fluxo de execução. Endpoint ainda não existe no backend (ver
-  // api.buscarLetra em lib/api.ts), então erro aqui é silencioso: a seção
-  // some, sem alarmar o usuário por um recurso opcional indisponível.
-  const letraQuery = useQuery({
-    queryKey: ["letra", musicaId],
-    queryFn: () => api.buscarLetra(musicaId),
+  // fluxo de execução. Nem toda música tem letra/acordes cadastrados, então
+  // erro aqui é silencioso: a seção some, sem alarmar o usuário por um
+  // recurso opcional indisponível.
+  const cifraTextoQuery = useQuery({
+    queryKey: ["cifra-texto", musicaId],
+    queryFn: () => api.buscarCifraTexto(musicaId),
     retry: false,
   });
 
@@ -98,7 +99,16 @@ export default function ConfigurarPage({
         </div>
       )}
 
-      {letraQuery.isSuccess && <LetraViewer letra={letraQuery.data} />}
+      <Link
+        href={`/musicas/${musicaId}/audio`}
+        className="text-sm text-zinc-500 underline"
+      >
+        Áudio original e faixas separadas por instrumento →
+      </Link>
+
+      {cifraTextoQuery.isSuccess && (
+        <LetraViewer cifraTexto={cifraTextoQuery.data} />
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Instrumento</h2>

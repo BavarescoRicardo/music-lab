@@ -19,6 +19,8 @@ export interface Musica {
   bpm: number;
   duracaoSegundos: number;
   tonalidade: string;
+  /** true quando já existe um áudio completo (mix) enviado via POST /api/musicas/{id}/audio-completo — não expõe o caminho real em disco, só se pode disparar a separação. */
+  temAudioCompleto: boolean;
 }
 
 export type FormatoCifra = "CIFRA" | "TABLATURA";
@@ -47,22 +49,39 @@ export interface Cifra {
  * Cifra Club/Ultimate Guitar — acordes alinhados por espaço em cima da
  * linha de letra correspondente). Distinto de `Cifra` acima: `Cifra`
  * carrega a sequência de `NotaEsperada` usada no exercício de afinação
- * (pitch matching nota-a-nota); `Letra` é só para leitura/acompanhamento
+ * (pitch matching nota-a-nota); `CifraTexto` é só para leitura/acompanhamento
  * visual, não participa da comparação de pitch nem do WS de execução.
  *
- * PROPOSTO — ainda não existe no contrato do backend (sem endpoint hoje).
- * Endpoint sugerido: `GET /api/musicas/{id}/letra`. `conteudo` é o bloco
- * de texto cru (chord+letra, alinhamento por espaço) — igual ao que se
- * copia direto de um site de cifra. Renderizar sempre com fonte
- * monoespaçada e `white-space: pre` (ver `LetraViewer`), nunca reformatar
- * ou colapsar espaços, senão o alinhamento acorde/palavra quebra.
+ * Espelha `CifraTextoDTO` do backend (`GET /api/musicas/{id}/cifra-texto`).
+ * `conteudo` é o bloco de texto cru (acordes+letra, alinhamento por espaço)
+ * — igual ao que se copia direto de um site de cifra. Renderizar sempre com
+ * fonte monoespaçada e `white-space: pre` (ver `LetraViewer`), nunca
+ * reformatar ou colapsar espaços, senão o alinhamento acorde/palavra quebra.
  */
-export interface Letra {
+export interface CifraTexto {
   id: number;
-  musicaId: number;
+  /** Lista de acordes distintos usados na música (ex.: ["G", "D", "Em", "C"]). */
+  acordes: string[];
   conteudo: string;
-  /** Créditos/origem da transcrição (ex.: "Ultimate Guitar — deafeNiNg_Mr.M"), opcional. */
-  fonte: string | null;
+}
+
+export type StatusFaixa = "PENDENTE" | "PROCESSANDO" | "PRONTA" | "ERRO";
+
+/**
+ * Faixa de um instrumento extraída do áudio completo (mix) de uma música
+ * via processamento de sinais no backend (STFT + filtro de banda/máscara
+ * harmônica — ver instrument/spec/plano-processamento-sinais-2026-08-21.md).
+ * Espelha `FaixaDTO`. `caminhoAudio` aqui é só informativo (caminho no
+ * servidor); pra tocar o áudio, usar `api.urlAudioFaixa(musicaId, faixa.id)`
+ * como `src` de um elemento `<audio>` — nunca o valor deste campo direto.
+ */
+export interface Faixa {
+  id: number;
+  instrumentoId: number;
+  instrumentoNome: string;
+  status: StatusFaixa;
+  caminhoAudio: string | null;
+  mensagemErro: string | null;
 }
 
 export interface SessaoExecucao {

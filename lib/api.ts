@@ -3,9 +3,10 @@
 
 import type {
   Cifra,
+  CifraTexto,
+  Faixa,
   FormatoCifra,
   Instrumento,
-  Letra,
   Musica,
   Relatorio,
   SessaoExecucao,
@@ -79,6 +80,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * Envio multipart (upload de arquivo) — não reaproveita `request()` porque
+ * esta sempre força `Content-Type: application/json`; multipart precisa do
+ * boundary que o próprio browser gera a partir do `FormData`, então o header
+ * de Content-Type não pode ser setado manualmente aqui.
+ */
+async function requestMultipart(path: string, formData: FormData): Promise<void> {
+  const url = `${baseUrl()}${path}`;
+  const response = await fetch(url, { method: "POST", body: formData });
+  if (!response.ok) {
+    throw new ApiError(response.status, response.statusText, url);
+  }
+}
+
 export interface CriarSessaoPayload {
   usuarioId: number;
   musicaId: number;
@@ -114,13 +129,12 @@ export const api = {
   },
 
   /**
-   * GET /api/musicas/{id}/letra — PROPOSTO, endpoint ainda não existe no
-   * backend (ver `Letra` em lib/types.ts). Letra+acordes em texto, só para
-   * leitura (LetraViewer) — não confundir com buscarCifra, que alimenta o
-   * exercício de pitch matching.
+   * GET /api/musicas/{id}/cifra-texto — letra+acordes em texto, só para
+   * leitura (LetraViewer). Não confundir com buscarCifra, que alimenta o
+   * exercício de pitch matching (sequência de NotaEsperada).
    */
-  buscarLetra(musicaId: number): Promise<Letra> {
-    return request<Letra>(`/api/musicas/${musicaId}/letra`);
+  buscarCifraTexto(musicaId: number): Promise<CifraTexto> {
+    return request<CifraTexto>(`/api/musicas/${musicaId}/cifra-texto`);
   },
 
   /**
@@ -139,5 +153,43 @@ export const api = {
   /** GET /api/sessoes/{id}/relatorio */
   buscarRelatorio(sessaoId: number): Promise<Relatorio> {
     return request<Relatorio>(`/api/sessoes/${sessaoId}/relatorio`);
+  },
+
+  /**
+   * POST /api/musicas/{id}/audio-completo — upload do áudio completo (mix)
+   * da música, origem da separação de faixas. Backend só aceita `.wav` por
+   * enquanto (ver instrument/spec/plano-processamento-sinais-2026-08-21.md).
+   */
+  enviarAudioCompleto(musicaId: number, arquivo: File): Promise<void> {
+    const formData = new FormData();
+    formData.set("arquivo", arquivo);
+    return requestMultipart(`/api/musicas/${musicaId}/audio-completo`, formData);
+  },
+
+  /**
+   * POST /api/musicas/{id}/instrumentos/{instrumentoId}/separar — dispara a
+   * extração em background (backend responde 202 com a Faixa em
+   * PROCESSANDO). Consultar o resultado via `listarFaixas` (polling).
+   */
+  separarFaixa(musicaId: number, instrumentoId: number): Promise<Faixa> {
+    return request<Faixa>(
+      `/api/musicas/${musicaId}/instrumentos/${instrumentoId}/separar`,
+      { method: "POST" },
+    );
+  },
+
+  /** GET /api/musicas/{id}/faixas — status de cada faixa (uma por instrumento já separado). */
+  listarFaixas(musicaId: number): Promise<Faixa[]> {
+    return request<Faixa[]>(`/api/musicas/${musicaId}/faixas`);
+  },
+
+  /**
+   * URL dos bytes de áudio de uma faixa PRONTA — usar direto como `src` de
+   * um elemento `<audio>` (ver hooks/useFaixaPlayer.ts). Não é uma chamada
+   * `fetch`: carregamento de mídia via elemento HTML não passa pelo mesmo
+   * CORS de XHR/fetch, então não precisa (nem deve) passar por `request()`.
+   */
+  urlAudioFaixa(musicaId: number, faixaId: number): string {
+    return `${baseUrl()}/api/musicas/${musicaId}/faixas/${faixaId}/audio`;
   },
 };

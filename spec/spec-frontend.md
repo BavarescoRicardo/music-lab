@@ -29,8 +29,8 @@ Nenhum áudio bruto trafega pela rede. O microfone é processado localmente; ape
 **`AudioWorkletNode`, não `ScriptProcessorNode`**
 `ScriptProcessorNode` é deprecated e roda na main thread, causando jank na UI durante detecção contínua. Usar `AudioWorkletNode` processa os samples em uma thread de áudio dedicada.
 
-**Sem player de faixa de áudio real — metrônomo sintetizado é a fonte de tempo**
-O spec original previa um `<audio>`/`AudioBufferSourceNode` tocando a stem gravada do instrumento (`useFaixaPlayer.ts`). Isso não existe: o backend guarda `Faixa.caminhoAudio` no banco mas não expõe nenhum controller para servir esse arquivo. `useMetronomo.ts` assume o papel da faixa: sintetiza um clique de tempo (BPM da música) e, quando recebe as `NotaEsperada`, também toca um tom de referência (`OscillatorNode` senoidal) na frequência/timestamp/duração de cada nota — dá pra praticar ouvindo a melodia mesmo sem gravação real. O relógio único de sincronismo continua sendo **derivado de `audioContext.currentTime`** (monotônico, sem drift), nunca `setInterval` — mesmo princípio do spec original, só que a fonte de tempo é o próprio `AudioContext` do metrônomo em vez do `currentTime` de um elemento `<audio>`.
+**Sem player de faixa de áudio real na tela de execução — metrônomo sintetizado continua sendo a fonte de tempo ali**
+O spec original previa um `<audio>`/`AudioBufferSourceNode` tocando a stem gravada do instrumento (`useFaixaPlayer.ts`). Isso não existia porque o backend guardava `Faixa.caminhoAudio` no banco sem expor nenhum controller pra servir esse arquivo — **isso mudou** (ver `instrument/spec/plano-processamento-sinais-2026-08-21.md`): o backend agora processa o áudio completo (STFT + filtro/máscara harmônica) e serve o resultado via `GET /api/musicas/{id}/faixas/{faixaId}/audio`. `useFaixaPlayer.ts` existe e é usado na tela `/musicas/[id]/audio` (upload do mix + reprodução da faixa separada em sincronia com a cifra, mesmo padrão de `CifraViewer`/`TabStaff` da tela de execução — ver seção "Sincronização Faixa de Áudio Real × Cifra" abaixo). A tela de execução (`/execucao/[sessaoId]`) **continua** usando `useMetronomo.ts`/clique sintetizado — trocar a fonte de tempo ali por áudio real fica pra decisão futura, não foi feito nesta sessão. `useMetronomo.ts` assume o papel da faixa nessa tela: sintetiza um clique de tempo (BPM da música) e, quando recebe as `NotaEsperada`, também toca um tom de referência (`OscillatorNode` senoidal) na frequência/timestamp/duração de cada nota — dá pra praticar ouvindo a melodia mesmo sem gravação real. O relógio único de sincronismo continua sendo **derivado de `audioContext.currentTime`** (monotônico, sem drift), nunca `setInterval` — mesmo princípio do spec original, só que a fonte de tempo é o próprio `AudioContext` do metrônomo em vez do `currentTime` de um elemento `<audio>`.
 
 > ⚠️ Risco de falso positivo conhecido: o tom de referência sai pelo alto-falante e, como `useAudioCapture` desliga `echoCancellation` (necessário para não distorcer a leitura de pitch real), esse tom pode vazar pro microfone e ser detectado como "nota tocada" sem fone de ouvido. Mitigar isso (ex.: silenciar a captura durante a janela de cada nota de referência) fica para evolução futura — por ora, uso de fone é responsabilidade do usuário.
 
@@ -150,17 +150,17 @@ export interface Cifra {
  * Cifra Club/Ultimate Guitar — acordes alinhados por espaço em cima da
  * linha de letra correspondente). Distinto de `Cifra` acima: `Cifra`
  * carrega a sequência de `NotaEsperada` usada no exercício de afinação
- * (pitch matching nota-a-nota); `Letra` é só para leitura/acompanhamento
+ * (pitch matching nota-a-nota); `CifraTexto` é só para leitura/acompanhamento
  * visual, não participa da comparação de pitch nem do WS de execução.
  *
- * PROPOSTO — ainda não existe no contrato do backend (sem endpoint hoje).
- * Ver seção "Letra e Acordes (texto)" abaixo.
+ * Espelha `CifraTextoDTO` do backend (`GET /api/musicas/{id}/cifra-texto`,
+ * entidade `CifraTexto` — ver seção "Letra e Acordes (texto)" abaixo).
  */
-export interface Letra {
+export interface CifraTexto {
   id: number;
-  musicaId: number;
+  /** Acordes usados na música, na ordem listada pela fonte original (ex: ["Am", "D", "F", "E", "G"]). Puramente informativo/UI. */
+  acordes: string[];
   conteudo: string;
-  fonte: string | null;
 }
 
 export interface SessaoExecucao {
@@ -229,7 +229,7 @@ export interface FeedbackWsMessage {
 | GET | `/api/instrumentos` | `InstrumentoSelector` | ✅ |
 | POST | `/api/sessoes` | ao clicar "Iniciar" — retorna `sessaoId` usado para abrir o WS; `musicaId`/`instrumentoId`/`formato` são repassados via query string para `/execucao/[sessaoId]` porque `SessaoExecucao` não carrega `instrumentoId` | ✅ |
 | GET | `/api/sessoes/{id}/relatorio` | tela de relatório | 🚧 chamada existe em `lib/api.ts`, tela ainda não implementada |
-| GET | `/api/musicas/{id}/letra` | `LetraViewer` na tela de configuração | 🧩 **PROPOSTO** — endpoint ainda não existe no backend; `api.buscarLetra` já está pronto no frontend e falha silenciosamente (`retry: false`, sem exibir erro) enquanto o endpoint não existir, ver seção "Letra e Acordes" |
+| GET | `/api/musicas/{id}/cifra-texto` | `LetraViewer` na tela de configuração | ✅ — `api.buscarCifraTexto`; nem toda música tem `CifraTexto` cadastrada, então a query roda com `retry: false` e falha silenciosamente (sem exibir erro) quando não existe, ver seção "Letra e Acordes" |
 
 Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query — evitar `useEffect` manual para fetch.
 
@@ -241,19 +241,10 @@ Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query 
 
 Além da `Cifra` (sequência de `NotaEsperada` para o exercício de pitch matching), a tela de configuração mostra opcionalmente a letra da música com os acordes posicionados por cima — o formato clássico de sites de cifra (Cifra Club, Ultimate Guitar), útil como referência de leitura antes/durante a prática. Isso é um recurso **separado** de `Cifra`: não participa da comparação de pitch nem do WS de execução, é só leitura.
 
-- **Tipo**: `Letra` (`lib/types.ts`) — `conteudo` é o bloco de texto cru (acordes + letra, alinhados por espaço), exatamente como copiado de um site de cifra. Não há parsing estruturado linha a linha no tipo — o alinhamento vem inteiramente das colunas de espaço do próprio texto.
-- **Endpoint**: `GET /api/musicas/{id}/letra` — **proposto, ainda não implementado no backend**. Sugestão de schema:
-  ```sql
-  CREATE TABLE letras (
-      id SERIAL PRIMARY KEY,
-      musica_id INTEGER NOT NULL REFERENCES musicas(id) UNIQUE,
-      conteudo TEXT NOT NULL,   -- bloco cru, acordes alinhados por espaço sobre a letra
-      fonte VARCHAR(255),       -- opcional: crédito/origem da transcrição
-      criado_em TIMESTAMP NOT NULL DEFAULT now()
-  );
-  ```
+- **Tipo**: `CifraTexto` (`lib/types.ts`) — `conteudo` é o bloco de texto cru (acordes + letra, alinhados por espaço), exatamente como copiado de um site de cifra; `acordes` é a lista de acordes distintos da música, puramente informativa. Não há parsing estruturado linha a linha no tipo — o alinhamento vem inteiramente das colunas de espaço do próprio texto.
+- **Endpoint**: `GET /api/musicas/{id}/cifra-texto` — implementado (`MusicaController#buscarCifraTexto`, entidade `CifraTexto`/tabela `cifras_texto` + `cifra_texto_acordes`). Retorna `404` quando a música não tem `CifraTexto` cadastrada.
 - **Renderização** (`components/musica/LetraViewer.tsx`): `<pre>` com fonte monoespaçada e `white-space: pre` — nunca reformatar ou colapsar espaços, senão o alinhamento acorde↔palavra quebra. `lib/cifraTexto.ts` classifica cada linha (`secao` | `acordes` | `letra` | `vazia`) só para estilização (cor/peso), por heurística de regex — não altera texto nem espaçamento.
-- **Falha graciosa**: `app/musicas/[id]/configurar/page.tsx` busca a letra com `useQuery({ retry: false })` e só renderiza `LetraViewer` em `isSuccess`; enquanto o endpoint não existir no backend, a seção simplesmente não aparece, sem bloquear o resto da tela nem mostrar erro.
+- **Falha graciosa**: `app/musicas/[id]/configurar/page.tsx` busca com `api.buscarCifraTexto` via `useQuery({ retry: false })` e só renderiza `LetraViewer` em `isSuccess`; para músicas sem `CifraTexto` cadastrada (`404`), a seção simplesmente não aparece, sem bloquear o resto da tela nem mostrar erro.
 
 ---
 
@@ -294,10 +285,23 @@ Fluxo em `useAudioCapture.ts`:
 
 ---
 
+## Sincronização Faixa de Áudio Real × Cifra
+
+Tela `/musicas/[id]/audio` (`app/musicas/[id]/audio/page.tsx`): upload do áudio completo da música e reprodução da faixa de um instrumento já separada pelo backend, acompanhando a cifra — mesmo mecanismo de sincronização da tela de execução, com `useFaixaPlayer.ts` no lugar de `useMetronomo.ts` como fonte de tempo.
+
+1. `POST /api/musicas/{id}/audio-completo` (multipart, só `.wav`) — envia o mix completo; `Musica.temAudioCompleto` (DTO) reflete se já existe um enviado, sem expor o caminho real em disco
+2. `POST /api/musicas/{id}/instrumentos/{instrumentoId}/separar` — dispara a extração em background (backend responde 202, `Faixa` fica `PROCESSANDO`); `GET /api/musicas/{id}/faixas` é *polled* (intervalo de 2s via `refetchInterval` do TanStack Query) enquanto alguma faixa está `PENDENTE`/`PROCESSANDO`, parando sozinho quando todas ficam `PRONTA`/`ERRO`
+3. Com a faixa `PRONTA`, `useFaixaPlayer(api.urlAudioFaixa(musicaId, faixaId))` cria um `<audio>` apontando pro endpoint que serve os bytes (`GET .../faixas/{faixaId}/audio`) e expõe **o mesmo formato de retorno de `useMetronomo`** (`tocando`/`iniciar`/`parar`/`obterTempoMs`) — por isso `CifraViewer`/`TabStaff` são reaproveitados sem nenhuma mudança neles, só trocando qual hook alimenta `obterTempoMs`/`tocando`
+4. `obterTempoMs()` aqui lê `audio.currentTime * 1000` diretamente (relógio nativo do elemento `<audio>`, monotônico enquanto toca) em vez de derivar de `audioContext.currentTime` como o metrônomo — mesmo princípio de fonte única de tempo via getter estável, fonte diferente
+
+Carregar o áudio via elemento `<audio>` (não `fetch`) não precisa de CORS especial — CORS só se aplica a leitura de resposta via XHR/fetch/Web Audio API `decodeAudioData`, não a `src` de mídia.
+
+---
+
 ## Fluxo de Telas (MVP)
 
 1. **`/`** — usuário vê lista de músicas, pode filtrar por instrumento
-2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente; se `GET /api/musicas/{id}/letra` existir, mostra letra+acordes de referência
+2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente; se a música tiver `CifraTexto` cadastrada (`GET /api/musicas/{id}/cifra-texto`), mostra letra+acordes de referência. Link secundário para **`/musicas/[id]/audio`** (upload do mix + reprodução de faixa separada por instrumento, ver seção "Sincronização Faixa de Áudio Real × Cifra" acima) — fluxo independente do "Iniciar" abaixo, não faz parte do caminho principal de prática
 3. Clique em "Iniciar":
    - `POST /api/sessoes` → recebe `sessaoId`
    - Redireciona para `/execucao/[sessaoId]?musicaId=&instrumentoId=&formato=` (esses três params vêm da URL porque `SessaoExecucao` não carrega `instrumentoId`, e são necessários para refazer as mesmas queries de música/cifra — já em cache — nessa tela)
@@ -340,8 +344,7 @@ Backend já expõe CORS liberado para `http://localhost:3000` (dev server do Nex
 
 - Tela de relatório (`/sessoes/[id]/relatorio`) e `RelatorioView`
 - `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (estilo "agulha"/ponteiro analógico), hoje o feedback é só texto inline
-- Endpoint real de faixa de áudio no backend (`Faixa.caminhoAudio` já existe no banco, sem controller) para tocar a gravação de verdade em vez do metrônomo sintetizado — ou manter o sintetizado como modo alternativo
-- Endpoint `GET /api/musicas/{id}/letra` no backend (ver seção "Letra e Acordes") — hoje só o frontend está pronto
+- ~~Endpoint real de faixa de áudio no backend~~ — feito (`/musicas/[id]/audio` + `useFaixaPlayer.ts`, ver seção "Sincronização Faixa de Áudio Real × Cifra"). Ainda em aberto: usar isso *dentro* da tela de execução (`/execucao/[sessaoId]`) no lugar do metrônomo sintetizado — hoje são dois fluxos separados, não integrados
 - Mitigar o falso positivo de pitch causado pelo próprio tom de referência do metrônomo vazando pro microfone sem fone de ouvido
 - Modo escuro (parcialmente coberto via classes `dark:` do Tailwind, não é um toggle explícito de UI ainda)
 - PWA / instalável em mobile, para uso com o instrumento físico ao lado
