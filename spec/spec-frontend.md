@@ -300,8 +300,8 @@ Carregar o áudio via elemento `<audio>` (não `fetch`) não precisa de CORS esp
 
 ## Fluxo de Telas (MVP)
 
-1. **`/`** — usuário vê lista de músicas, pode filtrar por instrumento
-2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente; se a música tiver `CifraTexto` cadastrada (`GET /api/musicas/{id}/cifra-texto`), mostra letra+acordes de referência. Link secundário para **`/musicas/[id]/audio`** (upload do mix + reprodução de faixa separada por instrumento, ver seção "Sincronização Faixa de Áudio Real × Cifra" acima) — fluxo independente do "Iniciar" abaixo, não faz parte do caminho principal de prática
+1. **`/`** — usuário vê lista de músicas, pode filtrar por instrumento. Cada `MusicaCard` tem dois links irmãos (não aninhados): o bloco principal (título/artista/BPM) leva pra `/musicas/[id]/configurar`; um segundo link, "Áudio original e faixas separadas →", leva direto pra **`/musicas/[id]/audio`** — acessível já na home, **antes** de escolher instrumento/formato, sem precisar entrar em "configurar" primeiro (pedido explícito: upload/separação de faixa é um fluxo independente da prática, não devia ficar enterrado dentro dela)
+2. **`/musicas/[id]/configurar`** — seleciona instrumento e formato (cifra ou tablatura); frontend já pré-busca a cifra correspondente; se a música tiver `CifraTexto` cadastrada (`GET /api/musicas/{id}/cifra-texto`), mostra letra+acordes de referência. Também linka pra `/musicas/[id]/audio` (redundante com o link da home, mantido por conveniência de quem já está nessa tela)
 3. Clique em "Iniciar":
    - `POST /api/sessoes` → recebe `sessaoId`
    - Redireciona para `/execucao/[sessaoId]?musicaId=&instrumentoId=&formato=` (esses três params vêm da URL porque `SessaoExecucao` não carrega `instrumentoId`, e são necessários para refazer as mesmas queries de música/cifra — já em cache — nessa tela)
