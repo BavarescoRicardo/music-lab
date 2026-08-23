@@ -85,11 +85,12 @@ o feedback.
   `workers/pitch-processor.worklet.ts`.
 - **Letra + acordes em texto são um recurso à parte da cifra de prática.**
   `Cifra` (nota a nota, com timestamp) alimenta o exercício de pitch
-  matching; `Letra` (texto cru de acorde+letra, tipo Cifra Club/Ultimate
-  Guitar) é só leitura, renderizada em fonte monoespaçada preservando os
-  espaços originais — é o que faz o acorde ficar alinhado em cima da palavra
-  certa. Hoje só o frontend está pronto (`GET /api/musicas/{id}/letra` ainda
-  não existe no backend); a seção some silenciosamente enquanto isso.
+  matching; `CifraTexto` (texto cru de acorde+letra, tipo Cifra Club/Ultimate
+  Guitar, servido por `GET /api/musicas/{id}/cifra-texto`) é só leitura,
+  renderizada em fonte monoespaçada preservando os espaços originais — é o
+  que faz o acorde ficar alinhado em cima da palavra certa. Nem toda música
+  tem `CifraTexto` cadastrada; quando não tem, a seção some silenciosamente
+  (`404` tratado como ausência, não como erro).
 
 ## Status atual
 
@@ -107,11 +108,13 @@ Já implementado:
   (`useAudioCapture`) com `AudioWorkletProcessor` + `pitchy`, WebSocket da
   sessão (`useExecucaoSocket`) com feedback em tempo real
 
-Ainda faltam: tela de relatório (`/sessoes/[id]/relatorio`),
+Ainda faltam: tela de relatório (`/sessoes/[id]/relatorio` — o backend já
+expõe `GET /api/sessoes/{id}/relatorio`, só falta a página consumir),
 `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (hoje o
-feedback é texto inline), endpoint de letra+acordes no backend, e qualquer
-store de estado global (Zustand ou outra) — por ora estado local é
-suficiente.
+feedback é texto inline), e qualquer store de estado global (Zustand ou
+outra) — por ora estado local é suficiente. Ver
+`spec/plano-ajustes-2026-08-20.md` para o levantamento completo do que está
+verificado funcionando vs. pendente.
 
 ## Rodando localmente
 

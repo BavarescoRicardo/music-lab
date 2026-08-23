@@ -1,8 +1,8 @@
 import { classificarLinha } from "@/lib/cifraTexto";
-import type { Letra } from "@/lib/types";
+import type { CifraTexto } from "@/lib/types";
 
 export interface LetraViewerProps {
-  letra: Letra;
+  cifraTexto: CifraTexto;
 }
 
 // Estilo de cada linha por classificação — só cor/peso, nunca espaçamento
@@ -15,13 +15,13 @@ const ESTILO_LINHA: Record<string, string> = {
 };
 
 /**
- * Renderiza `Letra.conteudo` (acordes + letra em texto cru, alinhados por
- * espaço) preservando o layout original — fonte monoespaçada e
+ * Renderiza `CifraTexto.conteudo` (acordes + letra em texto cru, alinhados
+ * por espaço) preservando o layout original — fonte monoespaçada e
  * `whitespace-pre` para não colapsar os espaços que posicionam cada acorde
  * em cima da palavra correspondente. Ver lib/cifraTexto.ts.
  */
-export function LetraViewer({ letra }: LetraViewerProps) {
-  const linhas = letra.conteudo.split("\n");
+export function LetraViewer({ cifraTexto }: LetraViewerProps) {
+  const linhas = cifraTexto.conteudo.split("\n");
 
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]">
@@ -38,9 +38,9 @@ export function LetraViewer({ letra }: LetraViewerProps) {
         ))}
       </pre>
 
-      {letra.fonte && (
+      {cifraTexto.acordes.length > 0 && (
         <p className="text-xs text-zinc-500 dark:text-zinc-500">
-          Fonte: {letra.fonte}
+          Acordes: {cifraTexto.acordes.join(" · ")}
         </p>
       )}
     </section>
