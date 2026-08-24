@@ -230,6 +230,7 @@ export interface FeedbackWsMessage {
 | POST | `/api/sessoes` | ao clicar "Iniciar" — retorna `sessaoId` usado para abrir o WS; `musicaId`/`instrumentoId`/`formato` são repassados via query string para `/execucao/[sessaoId]` porque `SessaoExecucao` não carrega `instrumentoId` | ✅ |
 | GET | `/api/sessoes/{id}/relatorio` | tela de relatório | 🚧 chamada existe em `lib/api.ts`, tela ainda não implementada |
 | GET | `/api/musicas/{id}/cifra-texto` | `LetraViewer` na tela de configuração | ✅ — `api.buscarCifraTexto`; nem toda música tem `CifraTexto` cadastrada, então a query roda com `retry: false` e falha silenciosamente (sem exibir erro) quando não existe, ver seção "Letra e Acordes" |
+| POST | `/api/musicas` | `api.criarMusica` — cria música + cifra(s) de um instrumento já com as notas esperadas prontas (opcionalmente `cifraTexto` junto). Ver `instrument/spec/plano-endpoint-criacao-musica-2026-08-23.md` | ✅ endpoint e client REST implementados; 🚧 sem tela própria ainda — hoje só chamável via script (`instrument/scripts/gerar-payload-criar-musica.mjs`) ou HTTP direto, não há formulário "adicionar música" no MVP |
 
 Estados de loading/erro tratados via `useQuery`/`useMutation` do TanStack Query — evitar `useEffect` manual para fetch.
 
@@ -342,6 +343,7 @@ Backend já expõe CORS liberado para `http://localhost:3000` (dev server do Nex
 
 ## Evolução Futura
 
+- Formulário/tela pra `POST /api/musicas` (`api.criarMusica`) — endpoint e tipos já existem (`lib/api.ts`/`lib/types.ts`), mas cadastro de música nova hoje só é possível via script (`instrument/scripts/gerar-payload-criar-musica.mjs`) ou chamada HTTP direta, não há UI
 - Tela de relatório (`/sessoes/[id]/relatorio`) e `RelatorioView`
 - `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (estilo "agulha"/ponteiro analógico), hoje o feedback é só texto inline
 - ~~Endpoint real de faixa de áudio no backend~~ — feito (`/musicas/[id]/audio` + `useFaixaPlayer.ts`, ver seção "Sincronização Faixa de Áudio Real × Cifra"). Ainda em aberto: usar isso *dentro* da tela de execução (`/execucao/[sessaoId]`) no lugar do metrônomo sintetizado — hoje são dois fluxos separados, não integrados

@@ -4,6 +4,7 @@
 import type {
   Cifra,
   CifraTexto,
+  CriarMusicaPayload,
   Faixa,
   FormatoCifra,
   Instrumento,
@@ -126,6 +127,21 @@ export const api = {
   /** GET /api/instrumentos — InstrumentoSelector */
   listarInstrumentos(): Promise<Instrumento[]> {
     return request<Instrumento[]>("/api/instrumentos");
+  },
+
+  /**
+   * POST /api/musicas — cria uma música nova com a(s) cifra(s) de um
+   * instrumento já prontas (notas esperadas derivadas da cifra/acordes,
+   * calculadas do lado de quem monta o payload — ver
+   * `instrument/spec/plano-endpoint-criacao-musica-2026-08-23.md`). Sem tela
+   * própria no MVP ainda; usado hoje via script/chamada direta pra popular o
+   * catálogo sem precisar rodar SQL manual.
+   */
+  criarMusica(payload: CriarMusicaPayload): Promise<Musica> {
+    return request<Musica>("/api/musicas", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   /**

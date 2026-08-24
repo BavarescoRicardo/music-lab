@@ -116,6 +116,56 @@ export interface Relatorio {
 }
 
 // ---------------------------------------------------------------------------
+// POST /api/musicas — criação de música com cifra já pronta
+// ---------------------------------------------------------------------------
+
+/**
+ * Payload de uma nota para `POST /api/musicas` — espelha
+ * `NovaNotaEsperadaRequest` do backend. `frequenciaHz` é opcional: se
+ * omitido, o backend calcula a partir de `nota` (12-TET, A4=440Hz, mesma
+ * fórmula de `lib/pitch.ts`). Sem `ordem` aqui de propósito — o backend
+ * sempre numera pela posição na lista (ver `CriacaoMusicaService`).
+ */
+export interface NovaNotaEsperada {
+  nota: string;
+  frequenciaHz?: number;
+  timestampMs: number;
+  duracaoMs: number;
+}
+
+/** Espelha `NovaCifraRequest`. */
+export interface NovaCifra {
+  formato: FormatoCifra;
+  notas: NovaNotaEsperada[];
+  /** Só relevante pra TABLATURA em afinação não-padrão — ver `Cifra.afinacaoCordas` no backend. */
+  afinacaoCordas?: number[];
+}
+
+/** Espelha `NovaCifraTextoRequest` — letra+acordes de referência, opcional. */
+export interface NovaCifraTexto {
+  acordes?: string[];
+  conteudo: string;
+}
+
+/**
+ * Payload de `POST /api/musicas` — espelha `CriarMusicaRequest`. Cria a
+ * música e, para `instrumentoId`, uma ou mais cifras já com a sequência de
+ * notas esperadas pronta (substitui, via API, o fluxo manual
+ * `instrument/scripts/gerar-seed-musica.mjs` -> SQL -> psql — ver
+ * `instrument/spec/plano-endpoint-criacao-musica-2026-08-23.md`).
+ */
+export interface CriarMusicaPayload {
+  titulo: string;
+  artista: string;
+  bpm?: number;
+  duracaoSegundos?: number;
+  tonalidade?: string;
+  instrumentoId: number;
+  cifras: NovaCifra[];
+  cifraTexto?: NovaCifraTexto;
+}
+
+// ---------------------------------------------------------------------------
 // WebSocket — nomes idênticos ao contrato do backend
 // ---------------------------------------------------------------------------
 
