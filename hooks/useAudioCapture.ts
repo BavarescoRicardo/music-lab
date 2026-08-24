@@ -7,7 +7,11 @@
 // Ao estabilizar uma nota, chama onNotaEstabilizada (passo 6 do spec) — a
 // tela de execução passa enviarNotaTocada do useExecucaoSocket ali.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { frequenciaParaNota, type NotaDetectada } from "@/lib/pitch";
+import {
+  frequenciaParaNota,
+  type FaixaFrequencia,
+  type NotaDetectada,
+} from "@/lib/pitch";
 
 const CAMINHO_WORKLET = "/worklets/pitch-processor.worklet.js";
 const NOME_PROCESSOR = "pitch-processor";
@@ -38,6 +42,13 @@ export interface NotaEstabilizadaEvento {
 export interface UseAudioCaptureOptions {
   /** Chamado quando uma nota estabiliza (mesma nota por N leituras consecutivas com clareza suficiente). */
   onNotaEstabilizada?: (evento: NotaEstabilizadaEvento) => void;
+  /**
+   * Faixa de frequência do instrumento selecionado (`Instrumento.frequenciaMinHz/MaxHz`).
+   * Usada para corrigir erro de oitava do detector de pitch (ver `lib/pitch.ts#normalizarOitava`)
+   * — sem ela, uma leitura travada num harmônico (ex: 4x a frequência real)
+   * nomeia e envia a nota errada (sintoma: "C8" no lugar de "C4").
+   */
+  faixaFrequencia?: FaixaFrequencia;
 }
 
 export interface UseAudioCaptureResult {
@@ -66,6 +77,13 @@ export function useAudioCapture(
   const onNotaEstabilizadaRef = useRef(options.onNotaEstabilizada);
   useEffect(() => {
     onNotaEstabilizadaRef.current = options.onNotaEstabilizada;
+  });
+
+  // Mesmo padrão do ref acima — evita recriar o worklet só porque o
+  // instrumento selecionado mudou de referência de objeto entre renders.
+  const faixaFrequenciaRef = useRef(options.faixaFrequencia);
+  useEffect(() => {
+    faixaFrequenciaRef.current = options.faixaFrequencia;
   });
 
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -126,7 +144,7 @@ export function useAudioCapture(
           return;
         }
 
-        const nota = frequenciaParaNota(frequenciaHz);
+        const nota = frequenciaParaNota(frequenciaHz, faixaFrequenciaRef.current);
 
         if (nota.nome === notaCandidataRef.current) {
           contagemCandidataRef.current += 1;
@@ -144,9 +162,12 @@ export function useAudioCapture(
           notaEstabilizadaRef.current = nota.nome;
           setUltimaNotaEstabilizada(nota);
 
+          // Envia a frequência já corrigida de oitava (não a bruta do
+          // detector) — senão o desvio em cents calculado no backend herda o
+          // mesmo erro de oitava que a correção resolveu no nome da nota.
           onNotaEstabilizadaRef.current?.({
             nota: nota.nome,
-            frequenciaHz,
+            frequenciaHz: nota.frequenciaHzCorrigida,
           });
         }
       };

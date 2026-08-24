@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { calcularIndiceAtual } from "@/lib/cifraTempo";
 import type { Cifra, NotaEsperada } from "@/lib/types";
 
 export interface TabStaffProps {
@@ -29,26 +30,6 @@ function normalizar(nome: string): string {
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .trim();
-}
-
-function calcularIndiceAtual(
-  notas: NotaEsperada[],
-  tempoMs: number,
-  cursorRef: React.RefObject<number>,
-): number {
-  let i = cursorRef.current;
-  while (i < notas.length - 1 && notas[i + 1].timestampMs <= tempoMs) {
-    i++;
-  }
-  cursorRef.current = i;
-
-  const nota = notas[i];
-  const dentroDaJanela =
-    nota !== undefined &&
-    tempoMs >= nota.timestampMs &&
-    tempoMs < nota.timestampMs + nota.duracaoMs;
-
-  return dentroDaJanela ? i : -1;
 }
 
 const NotaBadge = memo(function NotaBadge({

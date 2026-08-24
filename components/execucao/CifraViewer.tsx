@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { calcularIndiceAtual } from "@/lib/cifraTempo";
 import type { Cifra, FormatoCifra, NotaEsperada } from "@/lib/types";
 
 export interface CifraViewerProps {
@@ -16,27 +17,6 @@ function formatarTempo(ms: number): string {
   const minutos = Math.floor(totalSegundos / 60);
   const segundos = totalSegundos % 60;
   return `${minutos}:${segundos.toString().padStart(2, "0")}`;
-}
-
-/** Encontra o índice da nota cuja janela [timestampMs, timestampMs+duracaoMs) contém tempoMs, avançando um cursor monotônico (tempoMs só cresce durante a execução). */
-function calcularIndiceAtual(
-  notas: NotaEsperada[],
-  tempoMs: number,
-  cursorRef: React.RefObject<number>,
-): number {
-  let i = cursorRef.current;
-  while (i < notas.length - 1 && notas[i + 1].timestampMs <= tempoMs) {
-    i++;
-  }
-  cursorRef.current = i;
-
-  const nota = notas[i];
-  const dentroDaJanela =
-    nota !== undefined &&
-    tempoMs >= nota.timestampMs &&
-    tempoMs < nota.timestampMs + nota.duracaoMs;
-
-  return dentroDaJanela ? i : -1;
 }
 
 /** TABLATURA com corda/casa calculados (backend) mostra posição no braço; sem eles (instrumento sem afinação conhecida) cai pro nome da nota, igual CIFRA. */
