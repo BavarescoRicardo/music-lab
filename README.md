@@ -100,15 +100,20 @@ Já implementado:
 - Fundação: `lib/types.ts` (tipos espelhando os DTOs do backend), `lib/api.ts`
   (client REST tipado), TanStack Query configurado
 - `/` — lista de músicas com filtro por instrumento
-- `/musicas/[id]/configurar` — seleção de instrumento e formato, com
+- `/musicas/configurar?id=` — seleção de instrumento e formato, com
   pré-busca da cifra e painel opcional de letra+acordes (`LetraViewer`)
-- `/execucao/[sessaoId]` — metrônomo sintetizado (`useMetronomo`) com controle
-  de velocidade, `CifraViewer` (lista rolante) e `TabStaff` (pauta gráfica
-  SVG para tablatura com posição no braço), captura de áudio
-  (`useAudioCapture`) com `AudioWorkletProcessor` + `pitchy`, WebSocket da
-  sessão (`useExecucaoSocket`) com feedback em tempo real
+- `/execucao?sessaoId=&musicaId=&instrumentoId=&formato=` — metrônomo
+  sintetizado (`useMetronomo`) com controle de velocidade, `CifraViewer`
+  (lista rolante) e `TabStaff` (pauta gráfica SVG para tablatura com posição
+  no braço), captura de áudio (`useAudioCapture`) com `AudioWorkletProcessor`
+  + `pitchy`, WebSocket da sessão (`useExecucaoSocket`) com feedback em
+  tempo real
 
-Ainda faltam: tela de relatório (`/sessoes/[id]/relatorio` — o backend já
+> Os IDs (`id`, `sessaoId`) vão em query string, não em segmento de rota
+> (`/musicas/[id]/...`) — decisão ligada ao deploy no GitHub Pages, ver
+> [seção abaixo](#github-pages).
+
+Ainda faltam: tela de relatório (`/sessoes/relatorio?sessaoId=` — o backend já
 expõe `GET /api/sessoes/{id}/relatorio`, só falta a página consumir),
 `AfinadorIndicator`/`TimingIndicator` como componentes dedicados (hoje o
 feedback é texto inline), e qualquer store de estado global (Zustand ou
@@ -133,16 +138,46 @@ Abra [http://localhost:3000](http://localhost:3000).
 > `AudioWorkletProcessor` (script `predev`/`prebuild`) — não precisa rodar
 > nada manualmente à parte.
 
+## GitHub Pages
+
+Uma versão estática deste projeto é publicada em
+**[bavarescoricardo.github.io/music-lab](https://bavarescoricardo.github.io/music-lab/)**,
+via `.github/workflows/deploy-pages.yml` (dispara em todo push em `main`):
+
+- **`/`** — landing page estática (`site/index.html`), sempre funcional, sem depender de backend
+- **`/app/`** — export estático (`next build` com `output: 'export'`) do app de verdade — mesmo código deste repositório
+
+Como GitHub Pages só serve arquivos estáticos, o `/app` publicado ali
+**depende de um backend `instrument` acessível publicamente** para as telas
+que buscam dados (lista de músicas, cifra, feedback em tempo real);
+configure `NEXT_PUBLIC_API_URL`/`NEXT_PUBLIC_WS_URL`/`NEXT_PUBLIC_USUARIO_ID`
+em *Settings → Secrets and variables → Actions → Variables* do repositório
+para apontar pra ele — sem isso, o build usa um placeholder e essas telas
+mostram erro de conexão (a navegação em si funciona normalmente).
+
+Isso também é o motivo de `/musicas/[id]/configurar` e
+`/execucao/[sessaoId]` terem virado `/musicas/configurar?id=` e
+`/execucao?sessaoId=`: `output: 'export'` exige que toda rota dinâmica seja
+enumerável em build (`generateStaticParams`), impossível para IDs que só
+existem no banco do backend — convertendo pra query string (mesmo padrão já
+usado para `instrumentoId`/`formato`), a rota fica estática e a página
+resolve o ID em runtime, no client.
+
+Habilitar pela primeira vez: *Settings → Pages → Build and deployment →
+Source: **GitHub Actions***.
+
 ## Estrutura
 
 ```
-app/                    # rotas (App Router): /, /musicas/[id]/configurar, /execucao/[sessaoId]
+app/                    # rotas (App Router): /, /musicas/configurar, /musicas/audio, /execucao
 components/              # componentes de UI, organizados por tela (musica/, configuracao/, execucao/)
 hooks/                   # useAudioCapture, useExecucaoSocket, useMetronomo
 lib/                     # types.ts, api.ts, pitch.ts, cifraTexto.ts
 workers/                 # AudioWorkletProcessor (fonte TS)
 scripts/                 # build-worklet.mjs (empacota o worklet)
+site/                    # landing page estática do GitHub Pages (site/index.html)
 spec/                    # especificação completa do frontend
+.github/workflows/       # deploy-pages.yml — build + publish no GitHub Pages
 ```
 
 Veja `spec/spec-frontend.md` para a especificação completa (tipos, contratos

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, use, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -15,13 +15,7 @@ import { CifraViewer } from "@/components/execucao/CifraViewer";
 import { TabStaff } from "@/components/execucao/TabStaff";
 import { LetraViewer } from "@/components/musica/LetraViewer";
 
-export default function ExecucaoPage({
-  params,
-}: {
-  params: Promise<{ sessaoId: string }>;
-}) {
-  const { sessaoId } = use(params);
-
+export default function ExecucaoPage() {
   return (
     <Suspense
       fallback={
@@ -30,21 +24,26 @@ export default function ExecucaoPage({
         </main>
       }
     >
-      <ExecucaoConteudo sessaoId={sessaoId} />
+      <ExecucaoConteudo />
     </Suspense>
   );
 }
 
-function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
+function ExecucaoConteudo() {
   const router = useRouter();
   // useSearchParams exige um Suspense boundary acima (ver ExecucaoPage) —
-  // musicaId/instrumentoId/formato vêm da tela de configuração, que os
-  // repassa na URL ao redirecionar para cá (app/musicas/[id]/configurar).
+  // sessaoId/musicaId/instrumentoId/formato vêm todos da tela de
+  // configuração (app/musicas/configurar), que os repassa na URL ao
+  // redirecionar para cá. `sessaoId` também vive em query string (não em
+  // segmento de rota) pelo mesmo motivo dos demais: `output: 'export'`
+  // (GitHub Pages) não enumera IDs de sessão em build.
   const searchParams = useSearchParams();
+  const sessaoIdRaw = searchParams.get("sessaoId");
   const musicaIdRaw = searchParams.get("musicaId");
   const instrumentoIdRaw = searchParams.get("instrumentoId");
   const formatoRaw = searchParams.get("formato");
 
+  const sessaoId = sessaoIdRaw !== null ? Number(sessaoIdRaw) : NaN;
   const musicaId = musicaIdRaw !== null ? Number(musicaIdRaw) : NaN;
   const instrumentoId =
     instrumentoIdRaw !== null ? Number(instrumentoIdRaw) : NaN;
@@ -59,11 +58,12 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
   // sendo chamados incondicionalmente em todo render, como as regras de
   // hooks exigem — só a árvore de JSX no final se ramifica por causa disso.
   const parametrosCompletos =
+    Number.isFinite(sessaoId) &&
     Number.isFinite(musicaId) &&
     Number.isFinite(instrumentoId) &&
     formato !== undefined;
 
-  // Mesmas query keys de app/musicas/[id]/configurar/page.tsx — aproveita o
+  // Mesmas query keys de app/musicas/configurar/page.tsx — aproveita o
   // cache já pré-buscado ali (cache hit instantâneo na navegação normal).
   const musicaQuery = useQuery({
     queryKey: ["musica", musicaId],
@@ -80,10 +80,10 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
     enabled: parametrosCompletos,
   });
 
-  // Letra+acordes de referência (como em /musicas/[id]/configurar) — só
-  // leitura, não participa da comparação de pitch nem do WS. Nem toda
-  // música tem CifraTexto cadastrada, então falha silenciosa (retry:false +
-  // só renderiza em isSuccess), igual à tela de configuração.
+  // Letra+acordes de referência (como em /musicas/configurar) — só leitura,
+  // não participa da comparação de pitch nem do WS. Nem toda música tem
+  // CifraTexto cadastrada, então falha silenciosa (retry:false + só
+  // renderiza em isSuccess), igual à tela de configuração.
   const cifraTextoQuery = useQuery({
     queryKey: ["cifra-texto", musicaId],
     queryFn: () => api.buscarCifraTexto(musicaId),
@@ -105,10 +105,10 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
 
   // Faixa separada do instrumento (áudio real, extraída pelo backend a
   // partir do mix completo — ver instrument/spec/plano-processamento-sinais-2026-08-21.md).
-  // Mesma query key/polling de app/musicas/[id]/audio/page.tsx: enquanto
-  // alguma faixa está PENDENTE/PROCESSANDO, repolla a cada 2s; para sozinho
-  // quando todas ficam PRONTA/ERRO — cobre o caso de a separação terminar
-  // enquanto o usuário já está na tela de execução.
+  // Mesma query key/polling de app/musicas/audio/page.tsx: enquanto alguma
+  // faixa está PENDENTE/PROCESSANDO, repolla a cada 2s; para sozinho quando
+  // todas ficam PRONTA/ERRO — cobre o caso de a separação terminar enquanto
+  // o usuário já está na tela de execução.
   const faixasQuery = useQuery({
     queryKey: ["faixas", musicaId],
     queryFn: () => api.listarFaixas(musicaId),
@@ -204,7 +204,7 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
     erro: erroSocket,
     ultimoFeedback,
     enviarNotaTocada,
-  } = useExecucaoSocket(Number(sessaoId));
+  } = useExecucaoSocket(sessaoId);
 
   // Correção do bug de desvio de timing: o timestamp enviado ao backend
   // precisa ser relativo ao início da prática (mesma unidade de
@@ -245,7 +245,7 @@ function ExecucaoConteudo({ sessaoId }: { sessaoId: string }) {
   const finalizar = () => {
     fonteAtiva.parar();
     pararCaptura();
-    router.push(`/sessoes/${sessaoId}/relatorio`);
+    router.push(`/sessoes/relatorio?sessaoId=${sessaoId}`);
   };
 
   if (!parametrosCompletos) {

@@ -13,7 +13,11 @@ import {
   type NotaDetectada,
 } from "@/lib/pitch";
 
-const CAMINHO_WORKLET = "/worklets/pitch-processor.worklet.js";
+// Prefixado com NEXT_PUBLIC_BASE_PATH (ver next.config.ts) — necessário no
+// build do GitHub Pages, onde o app é servido sob /music-lab/app/ e não na
+// raiz do domínio; addModule() exige uma URL literal, então não se
+// beneficia do prefixo automático que next/link/useRouter aplicam.
+const CAMINHO_WORKLET = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/worklets/pitch-processor.worklet.js`;
 const NOME_PROCESSOR = "pitch-processor";
 
 /** Nº de leituras consecutivas da mesma nota, acima do limiar de clareza, para considerá-la "tocada". */

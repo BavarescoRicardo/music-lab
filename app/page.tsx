@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { getQueryClient } from "./get-query-client";
 import { MusicaList } from "@/components/musica/MusicaList";
@@ -22,7 +23,15 @@ export default async function Home() {
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-12">
-      <h1 className="text-2xl font-semibold">Músicas</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Músicas</h1>
+        <Link
+          href="/musicas/nova"
+          className="flex h-10 shrink-0 items-center justify-center rounded-full bg-foreground px-4 text-sm text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
+        >
+          + Nova música
+        </Link>
+      </div>
       <HydrationBoundary state={dehydrate(queryClient)}>
         <MusicaList />
       </HydrationBoundary>

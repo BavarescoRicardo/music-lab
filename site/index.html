@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MusicLab Instrument</title>
+<meta name="description" content="Um instrumento inteligente no navegador: toque junto com a cifra ou tablatura enquanto o microfone detecta suas notas em tempo real e te dá feedback de afinação e timing." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎸</text></svg>" />
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --bg-raised: #131313;
+    --border: rgba(255,255,255,.12);
+    --border-soft: rgba(255,255,255,.08);
+    --text: #ededed;
+    --text-dim: #a1a1aa;
+    --text-faint: #71717a;
+    --accent: #34d399;
+    --accent-soft: rgba(52,211,153,.12);
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .wrap {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+  header.hero {
+    padding: 96px 0 64px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: .04em;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .eyebrow .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  h1 {
+    font-size: clamp(2.1rem, 5vw, 3.1rem);
+    line-height: 1.08;
+    margin: 0 0 20px;
+    letter-spacing: -.02em;
+  }
+  .lede {
+    font-size: 1.15rem;
+    color: var(--text-dim);
+    max-width: 640px;
+    margin: 0 0 32px;
+  }
+  .cta-row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    font-size: .92rem;
+    font-weight: 500;
+    text-decoration: none;
+    border: 1px solid transparent;
+    transition: opacity .15s ease, border-color .15s ease, background .15s ease;
+  }
+  .btn-primary { background: var(--text); color: #0a0a0a; }
+  .btn-primary:hover { opacity: .85; }
+  .btn-ghost { border-color: var(--border); color: var(--text); }
+  .btn-ghost:hover { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.25); }
+
+  section { padding: 64px 0; border-bottom: 1px solid var(--border-soft); }
+  section:last-of-type { border-bottom: none; }
+  h2 {
+    font-size: 1.5rem;
+    letter-spacing: -.01em;
+    margin: 0 0 8px;
+  }
+  .section-sub {
+    color: var(--text-faint);
+    font-size: .95rem;
+    margin: 0 0 32px;
+    max-width: 560px;
+  }
+
+  .flow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .flow-step {
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    padding: 18px 16px;
+  }
+  .flow-step .n {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  .flow-step .t { font-weight: 600; font-size: .95rem; margin-bottom: 4px; }
+  .flow-step .d { font-size: .84rem; color: var(--text-faint); }
+
+  .shots {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+  }
+  figure {
+    margin: 0;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  figure img {
+    display: block;
+    width: 100%;
+    height: 200px;
+    object-fit: cover;
+    object-position: top;
+    background: #000;
+  }
+  figcaption {
+    padding: 12px 16px 16px;
+    font-size: .82rem;
+    color: var(--text-faint);
+  }
+
+  .arch-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .arch-list li {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .arch-list li:last-child { border-bottom: none; padding-bottom: 0; }
+  .arch-list .k {
+    flex: 0 0 auto;
+    font-family: var(--mono);
+    font-size: .78rem;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 6px;
+    padding: 3px 8px;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+  .arch-list .v { font-size: .92rem; color: var(--text-dim); }
+  .arch-list .v strong { color: var(--text); font-weight: 600; }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tag {
+    font-family: var(--mono);
+    font-size: .78rem;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+  }
+
+  .repos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+  }
+  .repo-card {
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-radius: 14px;
+    padding: 22px;
+    text-decoration: none;
+    display: block;
+    transition: border-color .15s ease;
+  }
+  .repo-card:hover { border-color: rgba(255,255,255,.25); }
+  .repo-card .name {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: .95rem;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .repo-card .desc { font-size: .85rem; color: var(--text-faint); }
+  .arrow { color: var(--text-faint); }
+
+  .callout {
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    padding: 16px 18px;
+    font-size: .88rem;
+    color: var(--text-dim);
+  }
+  .callout strong { color: var(--text); }
+
+  footer {
+    padding: 40px 0 64px;
+    color: var(--text-faint);
+    font-size: .82rem;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  footer a { color: var(--text-dim); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  code {
+    font-family: var(--mono);
+    background: rgba(255,255,255,.06);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: .85em;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow"><span class="dot"></span>PROJETO LABORATÓRIO MÚSICA</div>
+    <h1>Um instrumento inteligente<br/>no navegador.</h1>
+    <p class="lede">
+      Escolha uma música, escolha o seu instrumento, e toque junto com a faixa
+      enquanto a cifra ou tablatura rola na tela — como um Guitar Hero de
+      verdade, com o seu instrumento de verdade. O microfone escuta o que
+      você está tocando, detecta a nota em tempo real e dá feedback de
+      afinação e timing enquanto a música toca.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="./app/">Abrir o app →</a>
+      <a class="btn btn-ghost" href="https://github.com/BavarescoRicardo/music-lab">Código no GitHub</a>
+    </div>
+  </header>
+
+  <section>
+    <h2>A ideia</h2>
+    <p class="section-sub">Praticar sozinho é difícil de avaliar.</p>
+    <p style="color:var(--text-dim); font-size:.95rem; max-width:640px; margin-bottom: 28px;">
+      Você não sabe se acertou a nota, se acertou o tempo, ou onde está
+      errando de forma consistente. Afinadores cobrem só metade do problema, e
+      cifras em PDF ou site não sabem se você está acompanhando a música ou
+      não. A proposta aqui é juntar as duas coisas: uma cifra/tablatura que
+      rola em sincronia com o áudio, e um "ouvido" no navegador que sabe
+      dizer, nota a nota, se você tocou a nota certa, com o pitch certo e no
+      tempo certo — sem hardware especial, só o microfone do computador.
+    </p>
+    <div class="callout">
+      <strong>Privacidade por design:</strong> a detecção de pitch roda
+      inteiramente no navegador (Web Audio API + <code>pitchy</code>, McLeod
+      Pitch Method). O áudio captado pelo microfone nunca sai do computador —
+      só a nota já identificada (nome, frequência, timestamp) é enviada ao
+      backend para comparação e feedback.
+    </div>
+  </section>
+
+  <section>
+    <h2>Como funciona</h2>
+    <p class="section-sub">Do clique em "Iniciar" ao feedback nota a nota.</p>
+    <div class="flow">
+      <div class="flow-step">
+        <div class="n">01</div>
+        <div class="t">Escolha</div>
+        <div class="d">Música, instrumento e formato — cifra ou tablatura</div>
+      </div>
+      <div class="flow-step">
+        <div class="n">02</div>
+        <div class="t">Sessão</div>
+        <div class="d">Backend cria a sessão de prática e abre a execução</div>
+      </div>
+      <div class="flow-step">
+        <div class="n">03</div>
+        <div class="t">Toca junto</div>
+        <div class="d">Metrônomo/faixa real toca, cifra rola em sincronia</div>
+      </div>
+      <div class="flow-step">
+        <div class="n">04</div>
+        <div class="t">Escuta</div>
+        <div class="d">Microfone captado localmente, nota detectada por pitch</div>
+      </div>
+      <div class="flow-step">
+        <div class="n">05</div>
+        <div class="t">Feedback</div>
+        <div class="d">WebSocket devolve desvio em cents e milissegundos</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Telas</h2>
+    <p class="section-sub">Tema escuro, foco no que importa: a cifra e a nota.</p>
+    <div class="shots">
+      <figure>
+        <img src="./assets/screenshot-lista.png" alt="Lista de músicas com filtro por instrumento" loading="lazy" />
+        <figcaption>Lista de músicas, com filtro por instrumento</figcaption>
+      </figure>
+      <figure>
+        <img src="./assets/screenshot-letra.png" alt="Letra e acordes de referência antes de iniciar a prática" loading="lazy" />
+        <figcaption>Letra + acordes de referência, alinhados em fonte monoespaçada</figcaption>
+      </figure>
+      <figure>
+        <img src="./assets/screenshot-execucao.png" alt="Tela de execução com tablatura, WebSocket conectado e microfone capturando" loading="lazy" />
+        <figcaption>Execução: tablatura rolando, microfone capturando, feedback em tempo real</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Arquitetura</h2>
+    <p class="section-sub">Decisões que valem a pena explicar.</p>
+    <ul class="arch-list">
+      <li>
+        <span class="k">áudio</span>
+        <span class="v"><strong>Nenhum áudio bruto trafega pela rede.</strong> Só eventos de nota (nome, frequência em Hz, timestamp) chegam ao backend — a detecção de pitch roda 100% no client via <code>AudioWorkletNode</code> + <code>pitchy</code>.</span>
+      </li>
+      <li>
+        <span class="k">tempo</span>
+        <span class="v">O tempo da prática é <strong>fonte única de verdade</strong> pra rolagem da cifra (via <code>requestAnimationFrame</code> lendo <code>audioContext.currentTime</code>), nunca um <code>setInterval</code> separado — evita dessincronia acumulada entre o que se ouve e o que se vê.</span>
+      </li>
+      <li>
+        <span class="k">throttle</span>
+        <span class="v">Throttling <strong>por estabilização, não por tempo</strong>: um evento só vira mensagem WS quando a mesma nota se repete por N leituras consecutivas com clareza suficiente — evita flood de ruído/harmônicos disparando notas falsas.</span>
+      </li>
+      <li>
+        <span class="k">metrônomo</span>
+        <span class="v">Sem player de faixa gravada — o metrônomo (clique + melodia de referência) é <strong>sintetizado com osciladores Web Audio</strong>, com fallback opcional para a faixa separada real do instrumento quando disponível.</span>
+      </li>
+      <li>
+        <span class="k">worklet</span>
+        <span class="v"><code>AudioWorkletProcessor</code>, nunca <code>ScriptProcessorNode</code> (deprecated, roda na main thread) — pré-empacotado com esbuild pra contornar a resolução de <code>import.meta.url</code> em Web Workers no Turbopack.</span>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Stack</h2>
+    <div class="tags">
+      <span class="tag">Next.js 16 · App Router</span>
+      <span class="tag">React 19</span>
+      <span class="tag">TypeScript</span>
+      <span class="tag">Tailwind CSS v4</span>
+      <span class="tag">TanStack Query</span>
+      <span class="tag">Web Audio API</span>
+      <span class="tag">pitchy (McLeod Pitch Method)</span>
+      <span class="tag">WebSocket nativo</span>
+      <span class="tag">Java · Spring Boot</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Repositórios</h2>
+    <div class="repos">
+      <a class="repo-card" href="https://github.com/BavarescoRicardo/music-lab">
+        <div class="name">music-lab <span class="arrow">→</span></div>
+        <div class="desc">Frontend Next.js — telas, captura de áudio, detecção de pitch, WebSocket.</div>
+      </a>
+      <a class="repo-card" href="https://github.com/BavarescoRicardo/instrument">
+        <div class="name">instrument <span class="arrow">→</span></div>
+        <div class="desc">Backend Java/Spring — cifras, sessões, feedback em tempo real, separação de faixas.</div>
+      </a>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sobre este deploy</h2>
+    <div class="callout">
+      O app em <a href="./app/">/app</a> é o build estático real do frontend
+      (mesmo código do repositório). Como o GitHub Pages só serve arquivos
+      estáticos, ele <strong>precisa de um backend acessível publicamente</strong>
+      para funcionar por completo — sem isso, a navegação funciona, mas as
+      telas que dependem de dados (lista de músicas, cifra, feedback em tempo
+      real) mostram erro de conexão. Pra rodar com tudo funcionando localmente
+      contra o backend em <code>localhost:8080</code>, veja o
+      <a href="https://github.com/BavarescoRicardo/music-lab#rodando-localmente">README do projeto</a>.
+    </div>
+  </section>
+
+  <footer>
+    <span>Projeto Laboratório Música — tutor de instrumentos em tempo real</span>
+    <a href="https://github.com/BavarescoRicardo">github.com/BavarescoRicardo</a>
+  </footer>
+</div>
+
+</body>
+</html>

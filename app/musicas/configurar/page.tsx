@@ -1,8 +1,13 @@
 "use client";
 
-import { use, useState } from "react";
+// `id` vem de query string (?id=), não de segmento de rota — necessário para
+// `output: 'export'` (GitHub Pages): IDs de música são dados do backend, não
+// enumeráveis em build via generateStaticParams. Mesmo padrão já usado em
+// app/execucao/page.tsx para musicaId/instrumentoId/formato. useSearchParams
+// exige um Suspense boundary acima (ver ConfigurarPage).
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, getUsuarioIdAtual } from "@/lib/api";
 import type { FormatoCifra } from "@/lib/types";
@@ -10,13 +15,25 @@ import { InstrumentoSelector } from "@/components/configuracao/InstrumentoSelect
 import { FormatoSelector } from "@/components/configuracao/FormatoSelector";
 import { LetraViewer } from "@/components/musica/LetraViewer";
 
-export default function ConfigurarPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  const musicaId = Number(id);
+export default function ConfigurarPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-6 py-12">
+          <p className="text-sm text-zinc-500">Carregando…</p>
+        </main>
+      }
+    >
+      <ConfigurarConteudo />
+    </Suspense>
+  );
+}
+
+function ConfigurarConteudo() {
+  const searchParams = useSearchParams();
+  const idRaw = searchParams.get("id");
+  const musicaId = idRaw !== null ? Number(idRaw) : NaN;
+  const idValido = Number.isFinite(musicaId);
   const router = useRouter();
 
   const [instrumentoId, setInstrumentoId] = useState<number | undefined>(
@@ -27,6 +44,7 @@ export default function ConfigurarPage({
   const musicaQuery = useQuery({
     queryKey: ["musica", musicaId],
     queryFn: () => api.buscarMusica(musicaId),
+    enabled: idValido,
   });
 
   // Pré-busca a cifra correspondente assim que instrumento e formato estiverem
@@ -38,7 +56,7 @@ export default function ConfigurarPage({
         instrumentoId: instrumentoId as number,
         formato: formato as FormatoCifra,
       }),
-    enabled: instrumentoId !== undefined && formato !== undefined,
+    enabled: idValido && instrumentoId !== undefined && formato !== undefined,
   });
 
   // Só leitura/referência visual — não bloqueia "podeIniciar" nem entra no
@@ -48,6 +66,7 @@ export default function ConfigurarPage({
   const cifraTextoQuery = useQuery({
     queryKey: ["cifra-texto", musicaId],
     queryFn: () => api.buscarCifraTexto(musicaId),
+    enabled: idValido,
     retry: false,
   });
 
@@ -65,15 +84,30 @@ export default function ConfigurarPage({
       // instrumentoId, só o nome do instrumento. Reaproveita a mesma
       // combinação já pré-buscada acima via cifraQuery (mesma query key).
       const query = new URLSearchParams({
+        sessaoId: String(sessao.id),
         musicaId: String(musicaId),
         instrumentoId: String(instrumentoId),
         formato: formato as FormatoCifra,
       });
-      router.push(`/execucao/${sessao.id}?${query.toString()}`);
+      router.push(`/execucao?${query.toString()}`);
     },
   });
 
-  const podeIniciar = instrumentoId !== undefined && formato !== undefined;
+  const podeIniciar = idValido && instrumentoId !== undefined && formato !== undefined;
+
+  if (!idValido) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-6 py-12">
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Falta o parâmetro &quot;id&quot; da música. Volte para a lista e
+          escolha uma música novamente.
+        </p>
+        <Link href="/" className="text-sm underline">
+          Voltar para o início
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-6 py-12">
@@ -100,7 +134,7 @@ export default function ConfigurarPage({
       )}
 
       <Link
-        href={`/musicas/${musicaId}/audio`}
+        href={`/musicas/audio?id=${musicaId}`}
         className="text-sm text-zinc-500 underline"
       >
         Áudio original e faixas separadas por instrumento →

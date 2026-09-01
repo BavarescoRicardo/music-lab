@@ -3,12 +3,17 @@
 // Upload do áudio completo (mix) de uma música e reprodução da faixa de
 // instrumento separada pelo backend (STFT + filtro de banda/máscara
 // harmônica — ver instrument/spec/plano-processamento-sinais-2026-08-21.md),
-// acompanhando a cifra em sincronia — mesmo padrão de
-// app/execucao/[sessaoId]/page.tsx, só que `useFaixaPlayer` (áudio real)
-// entra no lugar de `useMetronomo` (clique sintetizado) como fonte de tempo
-// para CifraViewer/TabStaff.
-import { use, useState } from "react";
+// acompanhando a cifra em sincronia — mesmo padrão de app/execucao/page.tsx,
+// só que `useFaixaPlayer` (áudio real) entra no lugar de `useMetronomo`
+// (clique sintetizado) como fonte de tempo para CifraViewer/TabStaff.
+//
+// `id` vem de query string (?id=), não de segmento de rota — necessário para
+// `output: 'export'` (GitHub Pages): IDs de música são dados do backend, não
+// enumeráveis em build via generateStaticParams. useSearchParams exige um
+// Suspense boundary acima (ver AudioMusicaPage).
+import { Suspense, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Faixa, FormatoCifra } from "@/lib/types";
@@ -32,13 +37,25 @@ function formatarTempo(ms: number): string {
   return `${minutos}:${segundos.toString().padStart(2, "0")}`;
 }
 
-export default function AudioMusicaPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  const musicaId = Number(id);
+export default function AudioMusicaPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-6 py-12">
+          <p className="text-sm text-zinc-500">Carregando…</p>
+        </main>
+      }
+    >
+      <AudioMusicaConteudo />
+    </Suspense>
+  );
+}
+
+function AudioMusicaConteudo() {
+  const searchParams = useSearchParams();
+  const idRaw = searchParams.get("id");
+  const musicaId = idRaw !== null ? Number(idRaw) : NaN;
+  const idValido = Number.isFinite(musicaId);
   const queryClient = useQueryClient();
 
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -47,11 +64,12 @@ export default function AudioMusicaPage({
   );
   const [formato, setFormato] = useState<FormatoCifra>("CIFRA");
 
-  // Mesma query key de app/musicas/[id]/configurar/page.tsx — cache
+  // Mesma query key de app/musicas/configurar/page.tsx — cache
   // compartilhado; invalidada abaixo depois do upload (temAudioCompleto muda).
   const musicaQuery = useQuery({
     queryKey: ["musica", musicaId],
     queryFn: () => api.buscarMusica(musicaId),
+    enabled: idValido,
   });
 
   // Poll enquanto alguma faixa está PENDENTE/PROCESSANDO — para sozinho
@@ -59,6 +77,7 @@ export default function AudioMusicaPage({
   const faixasQuery = useQuery({
     queryKey: ["faixas", musicaId],
     queryFn: () => api.listarFaixas(musicaId),
+    enabled: idValido,
     refetchInterval: (query) => {
       const faixas = query.state.data;
       const emAndamento = faixas?.some(
@@ -109,6 +128,20 @@ export default function AudioMusicaPage({
     : null;
   const faixaPlayer = useFaixaPlayer(audioUrl);
 
+  if (!idValido) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-6 py-12">
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Falta o parâmetro &quot;id&quot; da música. Volte para a lista e
+          escolha uma música novamente.
+        </p>
+        <Link href="/" className="text-sm underline">
+          Voltar para o início
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-6 py-12">
       <div className="flex flex-col gap-1">
@@ -124,7 +157,7 @@ export default function AudioMusicaPage({
           </p>
         )}
         <Link
-          href={`/musicas/${musicaId}/configurar`}
+          href={`/musicas/configurar?id=${musicaId}`}
           className="text-sm text-zinc-500 underline"
         >
           ← Voltar para configuração
